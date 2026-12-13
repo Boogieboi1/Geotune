@@ -21,7 +21,7 @@
 
 .print-panel-inner {
   position: relative;
-  width: min(760px, calc(100vw - 48px));
+  width: min(980px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
   overflow-y: auto;
   padding: 38px 42px 32px;
@@ -38,27 +38,67 @@
   line-height: 1;
 }
 
-.print-levels {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  margin-bottom: 18px;
-  border: 1px solid rgba(238, 242, 233, .16);
-}
-
-.print-levels button {
-  min-height: 42px;
-  border: 0;
-  background: #07131d;
+.print-intro {
+  max-width: 62ch;
+  margin: 0 0 20px;
   color: #bdcbd1;
+  font-size: 13px;
+  line-height: 1.65;
 }
 
-.print-levels button + button {
-  border-left: 1px solid rgba(238, 242, 233, .16);
+.print-process {
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid rgba(238, 242, 233, .14);
+  border-radius: 3px;
+  background: rgba(7, 19, 29, .72);
 }
 
-.print-levels button.active {
-  background: var(--accent, #f28c28);
-  color: #07131d;
+.print-process h3 {
+  margin: 0 0 14px;
+  color: #edf0e9;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.print-process ol {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: print-step;
+}
+
+.print-process li {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+  color: #aebfc6;
+  font-size: 11px;
+  line-height: 1.45;
+  counter-increment: print-step;
+}
+
+.print-process li::before {
+  content: counter(print-step);
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border: 1px solid var(--accent, #f28c28);
+  border-radius: 50%;
+  color: var(--accent, #f28c28);
+  font-size: 11px;
+}
+
+.print-process li strong {
+  color: #e4e9e5;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .print-form {
@@ -78,6 +118,49 @@
   gap: 7px;
   color: #dce5e7;
   font-size: 12px;
+}
+
+.print-optional,
+.print-extra-details summary span {
+  color: #91a4ad;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.print-field-hint {
+  color: #91a4ad;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.print-extra-details {
+  border: 1px solid rgba(238, 242, 233, .16);
+  border-radius: 3px;
+  background: rgba(7, 19, 29, .48);
+}
+
+.print-extra-details summary {
+  padding: 12px;
+  color: #dce5e7;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.print-extra-details summary::marker {
+  color: var(--accent, #f28c28);
+}
+
+.print-extra-fields {
+  display: grid;
+  gap: 14px;
+  padding: 0 12px 12px;
+}
+
+.print-price-note {
+  margin: 0;
+  color: #aebfc6;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .form-row,
@@ -126,6 +209,89 @@
   color: #b8c5c9;
 }
 
+.print-file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.print-remove-file,
+.print-add-file {
+  border: 1px solid rgba(238, 242, 233, .18);
+  border-radius: 3px;
+  background: transparent;
+  color: #dce5e7;
+  cursor: pointer;
+}
+
+.print-remove-file {
+  min-height: 40px;
+  padding: 0 10px;
+}
+
+.print-add-file {
+  width: fit-content;
+  margin-top: 8px;
+  min-height: 38px;
+  padding: 0 12px;
+}
+
+.upload-model-preview {
+  display: grid;
+  gap: 8px;
+}
+
+.upload-model-preview-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: #dce5e7;
+  font-size: 12px;
+}
+
+.upload-model-preview-filename {
+  overflow: hidden;
+  color: #9fb0b8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-model-preview-canvas {
+  position: relative;
+  height: 260px;
+  overflow: hidden;
+  border: 1px solid rgba(238, 242, 233, .16);
+  border-radius: 3px;
+  background: #07131d;
+}
+
+.upload-model-preview-canvas canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.upload-model-preview-hint {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  color: rgba(237, 240, 233, .55);
+  font-size: 10px;
+  letter-spacing: .08em;
+  pointer-events: none;
+}
+
+.upload-model-preview-message {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid rgba(238, 242, 233, .16);
+  color: #b8c5c9;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .print-submit {
   min-height: 48px;
   display: flex;
@@ -158,5 +324,19 @@
   .form-row,
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .print-process ol {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .print-process li {
+    grid-template-columns: 23px 1fr;
+    align-items: start;
+  }
+
+  .print-process li::before {
+    grid-row: span 2;
   }
 }

@@ -14,6 +14,9 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
+import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js'
 import Experience from './Experience.jsx'
 
 const PERSONAL_MODELS = [
@@ -682,6 +685,130 @@ function FinishedProjectsPanel({ onClose }) {
 
 const MAX_TOTAL_UPLOAD_BYTES = 10_000_000
 
+function disposePreviewObject(object) {
+  object.traverse((child) => {
+    if (!child.isMesh) return
+    child.geometry?.dispose()
+    const materials = Array.isArray(child.material) ? child.material : [child.material]
+    materials.forEach((material) => {
+      if (!material) return
+      Object.values(material).forEach((value) => {
+        if (value?.isTexture) value.dispose()
+      })
+      material.dispose()
+    })
+  })
+}
+
+async function loadPreviewObject(file) {
+  const extension = file.name.split('.').pop()?.toLowerCase()
+
+  if (extension === 'stl') {
+    const geometry = new STLLoader().parse(await file.arrayBuffer())
+    return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#dbe0dc', roughness: 0.55 }))
+  }
+
+  if (extension === 'obj') {
+    return new OBJLoader().parse(await file.text())
+  }
+
+  if (extension === '3mf') {
+    return new ThreeMFLoader().parse(await file.arrayBuffer())
+  }
+
+  if (extension === 'glb' || extension === 'gltf') {
+    const data = extension === 'gltf' ? await file.text() : await file.arrayBuffer()
+    return new Promise((resolve, reject) => {
+      new GLTFLoader().parse(data, '', (gltf) => resolve(gltf.scene), reject)
+    })
+  }
+
+  return null
+}
+
+function UploadedModelPreview({ file }) {
+  const [preview, setPreview] = useState(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    let loadedObject = null
+    setPreview(null)
+    setError('')
+
+    loadPreviewObject(file)
+      .then((object) => {
+        if (!object) {
+          setError('A preview is not available for this file type.')
+          return
+        }
+
+        if (cancelled) {
+          disposePreviewObject(object)
+          return
+        }
+
+        object.updateMatrixWorld(true)
+        const bounds = new THREE.Box3().setFromObject(object)
+        const size = bounds.getSize(new THREE.Vector3())
+        const maxDimension = Math.max(size.x, size.y, size.z)
+        if (bounds.isEmpty() || !Number.isFinite(maxDimension) || maxDimension <= 0) {
+          disposePreviewObject(object)
+          setError('This file does not contain a previewable 3D model.')
+          return
+        }
+
+        loadedObject = object
+        setPreview({
+          object,
+          center: bounds.getCenter(new THREE.Vector3()),
+          scale: 2.4 / maxDimension,
+        })
+      })
+      .catch(() => {
+        if (!cancelled) setError('This file could not be previewed. Check that it is a valid, self-contained 3D model.')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    setLoading(true)
+    return () => {
+      cancelled = true
+      if (loadedObject) disposePreviewObject(loadedObject)
+    }
+  }, [file])
+
+  return (
+    <div className="upload-model-preview">
+      <div className="upload-model-preview-heading">
+        <span>3D preview</span>
+        <span className="upload-model-preview-filename">{file.name}</span>
+      </div>
+      {preview ? (
+        <div className="upload-model-preview-canvas">
+          <Canvas dpr={[1, 1.5]} camera={{ fov: 40, position: [3, 2.5, 4], near: 0.01, far: 100 }}>
+            <color attach="background" args={['#07131d']} />
+            <hemisphereLight args={['#c3d9e8', '#14202a', 2]} />
+            <directionalLight position={[4, 5, 4]} intensity={3} />
+            <directionalLight position={[-3, 2, -2]} intensity={1.5} />
+            <group position={preview.center.clone().multiplyScalar(-preview.scale).toArray()} scale={preview.scale}>
+              <primitive object={preview.object} />
+            </group>
+            <OrbitControls makeDefault target={[0, 0, 0]} enablePan={false} enableDamping dampingFactor={0.06} />
+          </Canvas>
+          <span className="upload-model-preview-hint">Drag to rotate</span>
+        </div>
+      ) : (
+        <p className="upload-model-preview-message" role={error ? 'status' : undefined}>
+          {error || (loading ? 'Loading preview…' : '')}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function getTotalUploadSize(form) {
   return Array.from(form.querySelectorAll('input[type="file"]')).reduce(
     (total, input) => total + Array.from(input.files || []).reduce((size, file) => size + file.size, 0),
@@ -690,14 +817,34 @@ function getTotalUploadSize(form) {
 }
 
 function PrintRequestPanel({ isOpen, onClose }) {
-  const [level, setLevel] = useState('simple')
   const [uploadError, setUploadError] = useState('')
+  const [previewFile, setPreviewFile] = useState(null)
+  const [modelFileCount, setModelFileCount] = useState(1)
+  const [modelFiles, setModelFiles] = useState([])
 
   const handleFileChange = (event) => {
     const totalSize = getTotalUploadSize(event.currentTarget.form)
     setUploadError(totalSize > MAX_TOTAL_UPLOAD_BYTES
       ? 'Total file size must not exceed 10 MB. Remove a file or choose smaller files.'
       : '')
+    if (event.currentTarget.name.startsWith('3D file')) {
+      const file = event.currentTarget.files?.[0] || null
+      const index = Number(event.currentTarget.name.replace('3D file ', '')) - 1
+      setModelFiles((files) => {
+        const nextFiles = [...files]
+        if (file) nextFiles[index] = file
+        else delete nextFiles[index]
+        return nextFiles.filter(Boolean)
+      })
+      if (file) setPreviewFile(file)
+    }
+  }
+
+  const removeModelFile = (index) => {
+    const nextFiles = modelFiles.filter((_, fileIndex) => fileIndex !== index)
+    setModelFiles(nextFiles)
+    if (previewFile === modelFiles[index]) setPreviewFile(nextFiles[0] || null)
+    setModelFileCount((count) => Math.max(1, count - 1))
   }
 
   const handleSubmit = (event) => {
@@ -713,11 +860,21 @@ function PrintRequestPanel({ isOpen, onClose }) {
         <button className="simple-close" type="button" onClick={onClose} aria-label="Close">×</button>
         <span className="modal-kicker">3D PRINT SERVICE</span>
         <h2>Request a print</h2>
+        <p className="print-intro">
+          Send a few details to get started. I’ll review your request and send a price and estimated delivery date before printing.
+          There’s no commitment until you approve the quote.
+        </p>
 
-        <div className="print-levels" role="tablist" aria-label="Request detail level">
-          <button type="button" className={level === 'simple' ? 'active' : ''} onClick={() => { setLevel('simple'); setUploadError('') }}>Simple</button>
-          <button type="button" className={level === 'extended' ? 'active' : ''} onClick={() => { setLevel('extended'); setUploadError('') }}>Detailed</button>
-        </div>
+        <section className="print-process" aria-labelledby="print-process-title">
+          <h3 id="print-process-title">What happens next?</h3>
+          <ol>
+            <li><strong>Request received</strong><span>I’ll look over your description and files.</span></li>
+            <li><strong>File checked</strong><span>I’ll check whether the model can be printed as requested.</span></li>
+            <li><strong>Price and timing</strong><span>You’ll receive a quote and estimated delivery date.</span></li>
+            <li><strong>Your approval</strong><span>Printing only starts after you approve the quote.</span></li>
+            <li><strong>Print and delivery</strong><span>I’ll check the finished part, then arrange delivery or collection.</span></li>
+          </ol>
+        </section>
 
         <form
           className="print-form"
@@ -745,16 +902,46 @@ function PrintRequestPanel({ isOpen, onClose }) {
 
           <label>
             What would you like printed?
-            <textarea name="Request" required rows={level === 'simple' ? 5 : 3} placeholder="Briefly describe the object or project..." />
+            <textarea name="Request" required rows={4} placeholder="Briefly describe the object or project..." />
           </label>
 
-          {level === 'simple' ? (
-            <label>
-              3D file
-              <input type="file" name="Attachment" accept=".stl,.3mf,.step,.stp,.obj,.glb,.gltf" onChange={handleFileChange} />
-            </label>
-          ) : (
-            <>
+          <label>
+            <span>3D file(s) <span className="print-optional">(optional)</span></span>
+            {Array.from({ length: modelFileCount }, (_, index) => (
+              <span className="print-file-row" key={index}>
+                <input
+                  type="file"
+                  name={`3D file ${index + 1}`}
+                  accept=".stl,.3mf,.step,.stp,.obj,.glb,.gltf,.zip"
+                  onChange={handleFileChange}
+                />
+                {modelFileCount > 1 && index === modelFileCount - 1 && (
+                  <button
+                    type="button"
+                    className="print-remove-file"
+                    onClick={() => removeModelFile(index)}
+                    aria-label={`Remove 3D file ${index + 1}`}
+                  >
+                    Remove
+                  </button>
+                )}
+              </span>
+            ))}
+            <button type="button" className="print-add-file" onClick={() => setModelFileCount((count) => count + 1)}>
+              + Add another 3D file
+            </button>
+            <span className="print-field-hint">STL, 3MF, STEP, OBJ, GLB, GLTF or ZIP. The preview shows the first selected model.</span>
+          </label>
+
+          <label>
+            <span>Document(s) <span className="print-optional">(optional)</span></span>
+            <input type="file" name="Documents" multiple onChange={handleFileChange} />
+            <span className="print-field-hint">You can select any number and type of documents. 10 MB combined total for all uploaded files.</span>
+          </label>
+
+          <details className="print-extra-details">
+            <summary>Have specific requirements? <span>(optional)</span></summary>
+            <div className="print-extra-fields">
               <div className="form-grid">
                 <label>
                   Material
@@ -790,20 +977,35 @@ function PrintRequestPanel({ isOpen, onClose }) {
               </div>
 
               <label>
-                Reference photos
+                <span>Reference photos <span className="print-optional">(optional)</span></span>
                 <input type="file" name="Reference photos" accept="image/*" multiple onChange={handleFileChange} />
               </label>
+            </div>
+          </details>
 
-              <label>
-                3D model or CAD file
-                <input type="file" name="3D files" accept=".stl,.3mf,.step,.stp,.obj,.glb,.gltf,.zip" multiple onChange={handleFileChange} />
-              </label>
-            </>
+          {modelFiles.length > 1 && (
+            <label>
+              Preview 3D file
+              <select
+                name="Preview 3D file"
+                value={modelFiles.indexOf(previewFile)}
+                onChange={(event) => setPreviewFile(modelFiles[Number(event.currentTarget.value)] || null)}
+              >
+                {modelFiles.map((file, index) => (
+                  <option key={`${file.name}-${index}`} value={index}>
+                    {file.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
+
+          {previewFile && <UploadedModelPreview file={previewFile} />}
 
           {uploadError && <p className="print-form-error" role="alert">{uploadError}</p>}
 
-          <button className="print-submit" type="submit">Send request <span>→</span></button>
+          <p className="print-price-note">The price depends on factors like material, size, print time and any finishing needed. I’ll confirm the price with you before printing.</p>
+          <button className="print-submit" type="submit">Send print request <span>→</span></button>
         </form>
       </section>
     </div>
