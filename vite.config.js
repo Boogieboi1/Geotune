@@ -3,7 +3,7 @@ import { transformWithEsbuild } from 'vite'
 import restart from 'vite-plugin-restart'
 
 export default {
-    base: process.env.NODE_ENV === 'production' ? '/' : '/',
+    base: process.env.NODE_ENV === 'production' ? '/Geotune/' : '/',
     root: 'src/',
     publicDir: '../public/',
     plugins:
