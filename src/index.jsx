@@ -658,6 +658,26 @@ function FinishedProjectsPanel({ onClose }) {
       .catch(() => setImages([]))
   }, [])
 
+  useEffect(() => {
+    if (activeImage === null) return undefined
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        setActiveImage((current) => (current - 1 + images.length) % images.length)
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        setActiveImage((current) => (current + 1) % images.length)
+      } else if (event.key === 'Escape') {
+        event.preventDefault()
+        setActiveImage(null)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [activeImage, images.length])
+
   return (
     <div className="projects-backdrop" onClick={onClose}>
       <section className="projects-grid-panel" role="dialog" aria-modal="true" aria-label="Finished Projects" onClick={(event) => event.stopPropagation()}>
