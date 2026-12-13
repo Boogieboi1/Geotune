@@ -21,51 +21,117 @@ import Experience from './Experience.jsx'
 
 const PERSONAL_MODELS = [
   {
+    id: 'aquarium',
     title: 'Bubbly aquarium ornament',
     url: '/models/aquarium_ornament.glb',
     text: 'An aquarium ornament inspired by bubbles and Mario.',
   },
   {
+    id: 'bamix',
     title: 'Bamix Holder',
     url: '/models/Bamix_Holder.glb',
     text: 'A replacement holder for a Bamix hand blender, designed as a functional 3D-printed part.',
   },
   {
+    id: 'knife',
     title: 'Knife Magnetic Holder',
     url: '/models/knife_good.glb',
     text: 'A magnetic knife holder designed to attach to the refrigerator, using standardized blades.',
   },
   {
+    id: 'fidget',
     title: 'Fidget spinner squashball holder',
     url: '/models/fidget_squash.glb',
     text: 'A figetspinner with a squash twist',
   },
   {
+    id: 'houtrust',
     title: 'Houtrust Squash ball case',
     url: '/models/Houtrust_Squashcase.glb',
     text: 'A custom squash ball case with a distinctive, with custom text for the Houtrust.',
   },
   {
+    id: 'kas',
     title: 'Greenhouse structure',
     url: '/models/Kas_Donnie.glb',
     text: 'Structure for a small greenhouse on a balcony.',
   },
   {
-    title: 'Stool',
-    url: '/models/Kruk.glb',
-    text: 'A designer stool.',
-  },
-  {
+    id: 'mosquito',
     title: 'Mosquito',
     url: '/models/mosquito.glb',
     text: 'A detailed insect model for visual presentation and product contexts.',
   },
   {
+    id: 'rail',
     title: 'Rail Crossing',
     url: '/models/Rail_Kruising.glb',
     text: 'A rail-crossing model created as a technical design and 3D-printable part.',
   },
+  {
+    id: 'cablegutter',
+    title: 'Cable gutter with integrated hinge',
+    url: '/models/Cablegutter with integrated hinge.glb',
+    text: 'A cable gutter with an integrated hinge for flexible cable management.',
+  },
+  {
+    id: 'mini-planter',
+    title: 'Mini planter',
+    url: '/models/Mini planter.glb',
+    text: 'A compact planter for small plants and decorative setups.',
+  },
+  {
+    id: 'mx-feet',
+    title: 'MX mechanical replacement feet',
+    url: '/models/Mx mechanical replacement feet.glb',
+    text: 'Replacement feet for an MX mechanical device.',
+  },
+  {
+    id: 'rc-car',
+    title: 'RC car',
+    url: '/models/Rccar.glb',
+    text: 'A detailed RC car model for display and product visualization.',
+  },
+  {
+    id: 'beamermount',
+    title: 'Beamermount',
+    url: '/models/beamermount.glb',
+    text: 'A mounting part designed to hold a projector or beam device.',
+  },
+  {
+    id: 'flutepeppe',
+    title: 'Flute Peppe',
+    url: '/models/flutepeppe.glb',
+    text: 'A decorative flute-inspired model.',
+  },
+  {
+    id: 'grenade-vase',
+    title: 'Grenade vase',
+    url: '/models/grenadevase.glb',
+    text: 'A grenade-inspired decorative vase.',
+  },
+  {
+    id: 'planter-frame',
+    title: 'Planter frame',
+    url: '/models/plantenbak frame.glb',
+    text: 'A frame for a planter or raised planting container.',
+  },
+  {
+    id: 'squash-racket',
+    title: 'Squash racket',
+    url: '/models/squashracket.glb',
+    text: 'A squash racket model for display and product visualization.',
+  },
+  {
+    id: 'phone-charger',
+    title: 'Phone induction charger',
+    url: '/models/telefoon inductielader.glb',
+    text: 'A phone induction charger enclosure.',
+  },
 ]
+
+const PERSONAL_MODEL_IDS = PERSONAL_MODELS.map((model) => model.id)
+const getPersonalModelIndex = (type) => PERSONAL_MODELS.findIndex((model) => model.id === type)
 
 const PRIMITIVES = {
   sphere: {
@@ -84,42 +150,7 @@ const PRIMITIVES = {
     title: 'Cone',
     text: 'A clear transition from wide to narrow. Suitable for accessories, markers, and aerodynamic shapes.',
   },
-  aquarium: {
-    title: PERSONAL_MODELS[0].title,
-    text: PERSONAL_MODELS[0].text,
-  },
-  bamix: {
-    title: PERSONAL_MODELS[1].title,
-    text: PERSONAL_MODELS[1].text,
-  },
-  knife: {
-    title: PERSONAL_MODELS[2].title,
-    text: PERSONAL_MODELS[2].text,
-  },
-  fidget: {
-    title: PERSONAL_MODELS[3].title,
-    text: PERSONAL_MODELS[3].text,
-  },
-  houtrust: {
-    title: PERSONAL_MODELS[4].title,
-    text: PERSONAL_MODELS[4].text,
-  },
-  kas: {
-    title: PERSONAL_MODELS[5].title,
-    text: PERSONAL_MODELS[5].text,
-  },
-  kruk: {
-    title: PERSONAL_MODELS[6].title,
-    text: PERSONAL_MODELS[6].text,
-  },
-  mosquito: {
-    title: PERSONAL_MODELS[7].title,
-    text: PERSONAL_MODELS[7].text,
-  },
-  rail: {
-    title: PERSONAL_MODELS[8].title,
-    text: PERSONAL_MODELS[8].text,
-  },
+  ...Object.fromEntries(PERSONAL_MODELS.map(({ id, title, text }) => [id, { title, text }])),
 }
 
 const dracoLoader = new DRACOLoader()
@@ -365,7 +396,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
     }
   })
 
-  const isPersonalModel = ['aquarium', 'bamix', 'knife', 'fidget', 'houtrust', 'kas', 'kruk', 'mosquito', 'rail'].includes(type)
+  const isPersonalModel = PERSONAL_MODEL_IDS.includes(type)
 
   const geometry = isPersonalModel
     ? (
@@ -378,7 +409,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
           <PersonalModel
             hovered={hovered || dragging.current}
             showMaterials={hovered || dragging.current}
-            modelIndex={{ aquarium: 0, bamix: 1, knife: 2, fidget: 3, houtrust: 4, kas: 5, kruk: 6, mosquito: 7, rail: 8 }[type]}
+            modelIndex={getPersonalModelIndex(type)}
             scale={0.62}
           />
         </Suspense>
@@ -471,9 +502,8 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
 function FallingPrimitives({ onOpen, settings }) {
   const registry = useRef([])
   const flakes = useMemo(() => {
-    const types = ['aquarium', 'bamix', 'knife', 'fidget', 'houtrust', 'kas', 'kruk', 'mosquito', 'rail']
     return Array.from({ length: settings.rainCount }, (_, index) => ({
-      type: types[index % types.length],
+      type: PERSONAL_MODEL_IDS[index % PERSONAL_MODEL_IDS.length],
       x: (Math.random() - 0.5) * 13.2,
       y: 5.8 - (index % 8) * 1.25 + (Math.random() - 0.5) * 0.8,
       z: (Math.random() - 0.5) * 7,
@@ -515,12 +545,12 @@ function HomepageScene({ onOpen, settings }) {
 }
 
 function PreviewGeometry({ type, modelRef }) {
-  if (['aquarium', 'bamix', 'knife', 'fidget', 'houtrust', 'kas', 'kruk', 'mosquito', 'rail'].includes(type)) {
+  if (PERSONAL_MODEL_IDS.includes(type)) {
     return (
       <PersonalModel
         modelRef={modelRef}
         showMaterials
-        modelIndex={{ aquarium: 0, bamix: 1, knife: 2, fidget: 3, houtrust: 4, kas: 5, kruk: 6, mosquito: 7, rail: 8 }[type]}
+        modelIndex={getPersonalModelIndex(type)}
         scale={1.8}
       />
     )
@@ -1131,8 +1161,7 @@ function App() {
   const previewHash = window.location.hash.startsWith('#preview-')
     ? window.location.hash.replace('#preview-', '')
     : null
-  const validPreviewTypes = ['aquarium', 'bamix', 'knife', 'fidget', 'houtrust', 'kas', 'kruk', 'mosquito', 'rail']
-  const hashPreview = validPreviewTypes.includes(previewHash) ? previewHash : null
+  const hashPreview = PERSONAL_MODEL_IDS.includes(previewHash) ? previewHash : null
   const [modalPrimitive, setModalPrimitive] = useState(hashPreview)
   const [hasShownRotationHint, setHasShownRotationHint] = useState(false)
   const [mode, setMode] = useState('home')
