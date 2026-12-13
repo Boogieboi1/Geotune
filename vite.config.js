@@ -1,13 +1,35 @@
 import react from '@vitejs/plugin-react'
 import { transformWithEsbuild } from 'vite'
 import restart from 'vite-plugin-restart'
+import fs from 'node:fs'
+import path from 'node:path'
 
 export default {
-    base: '/',
+    base: process.env.NODE_ENV === 'production' ? '/' : '/',
     root: 'src/',
     publicDir: '../public/',
     plugins:
     [
+        {
+            name: 'projects-image-manifest',
+            configureServer(server)
+            {
+                server.middlewares.use('/projects.json', (_request, response) =>
+                {
+                    const directory = path.resolve(process.cwd(), 'public', 'Projects')
+                    const extensions = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif'])
+                    const images = fs.existsSync(directory)
+                        ? fs.readdirSync(directory)
+                            .filter((file) => extensions.has(path.extname(file).toLowerCase()))
+                            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+                            .map((file) => `/Projects/${encodeURIComponent(file)}`)
+                        : []
+
+                    response.setHeader('Content-Type', 'application/json')
+                    response.end(JSON.stringify(images))
+                })
+            },
+        },
         // Restart server on static/public file change
         restart({ restart: [ '../public/**', ] }),
 

@@ -1,47 +1,1023 @@
 import './style.css'
+import './site.css'
+import './projects.css'
+import './projects-grid.css'
+import './print.css'
+import './settings.css'
 import ReactDOM from 'react-dom/client'
-import { Canvas } from '@react-three/fiber'
-import { Suspense, useState } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { GizmoHelper, GizmoViewport, OrbitControls } from '@react-three/drei'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Leva } from 'leva'
+import * as THREE from 'three'
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import Experience from './Experience.jsx'
 
-function App() {
-  const [betaEnabled, setBetaEnabled] = useState(false)
+const PERSONAL_MODELS = [
+  {
+    title: 'Bubbly aquarium ornament',
+    url: '/models/aquarium_ornament.glb',
+    text: 'An aquarium ornament inspired by bubbles and Mario.',
+  },
+  {
+    title: 'Bamix Holder',
+    url: '/models/Bamix_Holder.glb',
+    text: 'A replacement holder for a Bamix hand blender, designed as a functional 3D-printed part.',
+  },
+  {
+    title: 'Knife Magnetic Holder',
+    url: '/models/knife_good.glb',
+    text: 'A magnetic knife holder designed to attach to the refrigerator, using standardized blades.',
+  },
+  {
+    title: 'Fidget spinner squashball holder',
+    url: '/models/fidget_squash.glb',
+    text: 'A figetspinner with a squash twist',
+  },
+  {
+    title: 'Houtrust Squash ball case',
+    url: '/models/Houtrust_Squashcase.glb',
+    text: 'A custom squash ball case with a distinctive, with custom text for the Houtrust.',
+  },
+  {
+    title: 'Greenhouse structure',
+    url: '/models/Kas_Donnie.glb',
+    text: 'Structure for a small greenhouse on a balcony.',
+  },
+  {
+    title: 'Stool',
+    url: '/models/Kruk.glb',
+    text: 'A designer stool.',
+  },
+  {
+    title: 'Mosquito',
+    url: '/models/mosquito.glb',
+    text: 'A detailed insect model for visual presentation and product contexts.',
+  },
+  {
+    title: 'Rail Crossing',
+    url: '/models/Rail_Kruising.glb',
+    text: 'A rail-crossing model created as a technical design and 3D-printable part.',
+  },
+]
+
+const PRIMITIVES = {
+  sphere: {
+    title: 'Sphere',
+    text: 'A perfectly round shape with a soft balance. Ideal for buttons, decorative parts, and organic details.',
+  },
+  torus: {
+    title: 'Torus',
+    text: 'A robust ring shape that works well for machine parts, handles, and circular structures.',
+  },
+  box: {
+    title: 'Cube',
+    text: 'Clean, functional, and easy to customize. A basic shape for enclosures, connectors, and prototypes.',
+  },
+  cone: {
+    title: 'Cone',
+    text: 'A clear transition from wide to narrow. Suitable for accessories, markers, and aerodynamic shapes.',
+  },
+  aquarium: {
+    title: PERSONAL_MODELS[0].title,
+    text: PERSONAL_MODELS[0].text,
+  },
+  bamix: {
+    title: PERSONAL_MODELS[1].title,
+    text: PERSONAL_MODELS[1].text,
+  },
+  knife: {
+    title: PERSONAL_MODELS[2].title,
+    text: PERSONAL_MODELS[2].text,
+  },
+  fidget: {
+    title: PERSONAL_MODELS[3].title,
+    text: PERSONAL_MODELS[3].text,
+  },
+  houtrust: {
+    title: PERSONAL_MODELS[4].title,
+    text: PERSONAL_MODELS[4].text,
+  },
+  kas: {
+    title: PERSONAL_MODELS[5].title,
+    text: PERSONAL_MODELS[5].text,
+  },
+  kruk: {
+    title: PERSONAL_MODELS[6].title,
+    text: PERSONAL_MODELS[6].text,
+  },
+  mosquito: {
+    title: PERSONAL_MODELS[7].title,
+    text: PERSONAL_MODELS[7].text,
+  },
+  rail: {
+    title: PERSONAL_MODELS[8].title,
+    text: PERSONAL_MODELS[8].text,
+  },
+}
+
+const dracoLoader = new DRACOLoader()
+dracoLoader.setDecoderPath('/draco/')
+const ktx2Loader = new KTX2Loader()
+ktx2Loader.setTranscoderPath('/basis/')
+const gltfLoader = new GLTFLoader()
+gltfLoader.setDRACOLoader(dracoLoader)
+gltfLoader.setKTX2Loader(ktx2Loader)
+gltfLoader.setMeshoptDecoder(MeshoptDecoder)
+const modelLoadCache = new Map()
+let ktx2SupportDetected = false
+
+function loadModel(url, renderer) {
+  if (!ktx2SupportDetected) {
+    ktx2Loader.detectSupport(renderer)
+    ktx2SupportDetected = true
+  }
+
+  let load = modelLoadCache.get(url)
+  if (!load) {
+    load = new Promise((resolve, reject) => {
+      gltfLoader.load(url, resolve, undefined, reject)
+    })
+    modelLoadCache.set(url, load)
+    load.catch(() => {
+      if (modelLoadCache.get(url) === load) modelLoadCache.delete(url)
+    })
+  }
+  return load
+}
+
+function PersonalModel({ hovered = false, showMaterials = false, modelRef, scale = 1, modelIndex = 0 }) {
+  const { gl } = useThree()
+  const [loadedScene, setLoadedScene] = useState(null)
+
+  useEffect(() => {
+    let disposed = false
+    const url = PERSONAL_MODELS[modelIndex].url
+    loadModel(url, gl).then((gltf) => {
+      if (!disposed) setLoadedScene(gltf.scene)
+    }).catch((error) => {
+      if (!disposed) console.error(`Failed to load 3D model from ${url}.`, error)
+    })
+    return () => { disposed = true }
+  }, [modelIndex, gl])
+
+  const model = useMemo(() => {
+    if (!loadedScene) return null
+    const clone = loadedScene.clone(true)
+    clone.updateMatrixWorld(true)
+
+    const excludedHelperNames = /plane|ground|grid|floor|helper|background/i
+    clone.traverse((child) => {
+      if ((child.isMesh || child.isGroup) && excludedHelperNames.test(child.name || '')) {
+        child.visible = false
+      }
+    })
+
+    const visibleBounds = new THREE.Box3()
+    clone.traverse((child) => {
+      if (!child.isMesh || !child.visible) return
+      const worldMatrix = child.matrixWorld.clone()
+      const childBounds = new THREE.Box3().setFromObject(child, true)
+      if (!childBounds.isEmpty()) visibleBounds.union(childBounds)
+    })
+
+    const bounds = visibleBounds.isEmpty()
+      ? new THREE.Box3().setFromObject(clone)
+      : visibleBounds
+    const size = bounds.getSize(new THREE.Vector3())
+    const center = bounds.getCenter(new THREE.Vector3())
+    const largestSide = Math.max(size.x, size.y, size.z)
+
+    const normalizedScale = largestSide > 0 ? scale / largestSide : scale
+    clone.position.sub(center).multiplyScalar(normalizedScale)
+    clone.scale.setScalar(normalizedScale)
+
+    if (!showMaterials) {
+      const greyMaterial = new THREE.MeshStandardMaterial({
+        color: '#dfe3dd',
+        roughness: 0.48,
+        metalness: 0.08,
+      })
+      clone.traverse((child) => {
+        if (child.isMesh) {
+          child.material = greyMaterial
+          child.castShadow = false
+          child.receiveShadow = false
+        }
+      })
+    }
+
+    if (showMaterials) {
+      clone.traverse((child) => {
+        if (child.isMesh) {
+          const materials = Array.isArray(child.material) ? child.material : [child.material]
+          materials.forEach((material) => {
+            if (material.isMeshStandardMaterial || material.isMeshPhysicalMaterial) {
+              material.envMapIntensity = 1.8
+              if (modelIndex === 1) {
+                material.color.set('#444843')
+                material.emissive?.set('#111310')
+                material.emissiveIntensity = 0.15
+              }
+              material.needsUpdate = true
+            }
+          })
+        }
+      })
+    }
+
+    clone.updateMatrixWorld(true)
+    return clone
+  }, [loadedScene, scale, showMaterials, modelIndex])
+
+  if (!model) return null
+  return <primitive ref={modelRef} object={model} />
+}
+
+function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
+  const mesh = useRef()
+  const [hovered, setHovered] = useState(false)
+  const hoverTimer = useRef(null)
+  const hoverScale = useRef(initial.scale)
+  const dragging = useRef(false)
+  const dragMoved = useRef(false)
+  const dragStart = useRef({ x: 0, y: 0 })
+  const dragVelocity = useRef({ x: 0, y: 0 })
+  const previousPosition = useRef(new THREE.Vector3())
+  const velocity = useRef({ x: 0, y: 0 })
+  const { camera, raycaster, pointer } = useThree()
+  const dragPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 0, 1), -initial.z), [initial.z])
+  const dragPoint = useMemo(() => new THREE.Vector3(), [])
+
+  useFrame((state, delta) => {
+    if (!mesh.current) return
+
+    const targetScale = hovered || dragging.current ? initial.scale * 1.12 : initial.scale
+    hoverScale.current = THREE.MathUtils.lerp(
+      hoverScale.current,
+      targetScale,
+      1 - Math.exp(-delta * 5.5)
+    )
+    mesh.current.scale.setScalar(hoverScale.current)
+
+    if (dragging.current) {
+      previousPosition.current.copy(mesh.current.position)
+      raycaster.setFromCamera(pointer, camera)
+      if (raycaster.ray.intersectPlane(dragPlane, dragPoint)) {
+        mesh.current.position.x = THREE.MathUtils.lerp(mesh.current.position.x, dragPoint.x, 1 - Math.exp(-delta * 14))
+        mesh.current.position.y = THREE.MathUtils.lerp(mesh.current.position.y, dragPoint.y, 1 - Math.exp(-delta * 14))
+
+        dragVelocity.current.x = THREE.MathUtils.clamp((mesh.current.position.x - previousPosition.current.x) / Math.max(delta, 0.001), -7, 7)
+        dragVelocity.current.y = THREE.MathUtils.clamp((mesh.current.position.y - previousPosition.current.y) / Math.max(delta, 0.001), -7, 7)
+      }
+    } else if (!settings.paused) {
+      mesh.current.position.y -= delta * (initial.speed * 0.45 * settings.fallSpeed * (settings.reduceMotion ? 0.35 : 1))
+      mesh.current.position.x += Math.sin(state.clock.elapsedTime * initial.drift * settings.driftSpeed + initial.phase) * delta * (0.018 * settings.driftSpeed)
+      mesh.current.position.x += velocity.current.x * delta
+      mesh.current.position.y += velocity.current.y * delta
+      velocity.current.x *= Math.pow(0.42, delta)
+      velocity.current.y *= Math.pow(0.55, delta)
+
+      mesh.current.rotation.z += velocity.current.x * delta * 0.28
+    }
+
+    if (!settings.paused) {
+      mesh.current.rotation.x += delta * initial.spin * settings.spinSpeed
+      mesh.current.rotation.y += delta * initial.spin * 0.7 * settings.spinSpeed
+    }
+
+    if (mesh.current.position.x > 6.2) {
+      mesh.current.position.x = 6.2
+      velocity.current.x = -Math.abs(velocity.current.x) * 0.45
+    } else if (mesh.current.position.x < -6.2) {
+      mesh.current.position.x = -6.2
+      velocity.current.x = Math.abs(velocity.current.x) * 0.45
+    }
+
+    if (mesh.current.position.y < -5.8) {
+      if (Math.abs(velocity.current.y) > 0.6) {
+        mesh.current.position.y = -5.8
+        velocity.current.y = Math.abs(velocity.current.y) * 0.38
+      } else {
+        mesh.current.position.y = 6.2
+        mesh.current.position.x = (Math.random() - 0.5) * 12
+        velocity.current.x = 0
+        velocity.current.y = 0
+      }
+    }
+
+    if (mesh.current.position.y > 6.2) {
+      mesh.current.position.y = 6.2
+      velocity.current.y = -Math.abs(velocity.current.y) * 0.35
+    }
+
+    registry.current[id] = { mesh: mesh.current, dragging: dragging.current, velocity: velocity.current, scale: initial.scale }
+
+    for (let index = 0; index < registry.current.length; index++) {
+      const other = registry.current[index]
+      if (!other || other.mesh === mesh.current) continue
+
+      const dx = other.mesh.position.x - mesh.current.position.x
+      const dy = other.mesh.position.y - mesh.current.position.y
+      const distance = Math.sqrt(dx * dx + dy * dy)
+      const ownRadius = (type === 'aquarium' || type === 'bamix' || type === 'knife' ? 0.38 : 0.30) * hoverScale.current
+      const otherScale = other.scale || 1
+      const collisionRadius = ownRadius + 0.30 * otherScale
+
+      const zDistance = Math.abs(mesh.current.position.z - (other.mesh.position.z || 0))
+      if (zDistance > 1.25) continue
+
+      if (distance < collisionRadius) {
+        const safeDistance = Math.max(distance, 0.05)
+        const nx = dx / safeDistance
+        const ny = dy / safeDistance
+        const overlap = collisionRadius - distance
+
+        const separation = overlap * 0.72
+        mesh.current.position.x -= nx * separation
+        mesh.current.position.y -= ny * separation
+        other.mesh.position.x += nx * separation
+        other.mesh.position.y += ny * separation
+
+        if (other.velocity) {
+          const ownVelocityX = dragging.current ? dragVelocity.current.x : velocity.current.x
+          const ownVelocityY = dragging.current ? dragVelocity.current.y : velocity.current.y
+          const relativeX = ownVelocityX - other.velocity.x
+          const relativeY = ownVelocityY - other.velocity.y
+          const closingSpeed = relativeX * nx + relativeY * ny
+
+          if (closingSpeed > 0) {
+            const bounce = 0.48
+            const impulse = closingSpeed * bounce
+            velocity.current.x -= nx * impulse * 0.5
+            velocity.current.y -= ny * impulse * 0.5
+            other.velocity.x += nx * impulse * 0.5
+            other.velocity.y += ny * impulse * 0.5
+          }
+        }
+      }
+    }
+  })
+
+  const isPersonalModel = ['aquarium', 'bamix', 'knife', 'fidget', 'houtrust', 'kas', 'kruk', 'mosquito', 'rail'].includes(type)
+
+  const geometry = isPersonalModel
+    ? (
+        <Suspense fallback={
+          <mesh>
+            <boxGeometry args={[0.35, 0.35, 0.35]} />
+            <meshStandardMaterial color="#dfe3dd" emissive="#232820" />
+          </mesh>
+        }>
+          <PersonalModel
+            hovered={hovered || dragging.current}
+            showMaterials={hovered || dragging.current}
+            modelIndex={{ aquarium: 0, bamix: 1, knife: 2, fidget: 3, houtrust: 4, kas: 5, kruk: 6, mosquito: 7, rail: 8 }[type]}
+            scale={0.62}
+          />
+        </Suspense>
+      )
+    : {
+        sphere: <sphereGeometry args={[0.25, 16, 16]} />,
+        torus: <torusGeometry args={[0.22, 0.055, 8, 24]} />,
+        box: <boxGeometry args={[0.52, 0.52, 0.52]} />,
+        cone: <coneGeometry args={[0.27, 0.54, 16]} />,
+      }[type]
+
+  const endDrag = (event) => {
+    event.stopPropagation()
+    dragging.current = false
+    if (dragMoved.current) {
+      velocity.current.x = dragVelocity.current.x * 1.08
+      velocity.current.y = dragVelocity.current.y * 1.08
+    } else {
+      velocity.current.x = 0
+      velocity.current.y = 0
+    }
+    document.body.style.cursor = hovered ? 'pointer' : 'default'
+  }
+
+  return (
+    <mesh
+      ref={mesh}
+      position={[initial.x, initial.y, initial.z]}
+      rotation={[initial.rx, initial.ry, initial.rz]}
+      onPointerOver={(event) => {
+        event.stopPropagation()
+        if (hoverTimer.current) clearTimeout(hoverTimer.current)
+        if (!dragging.current) {
+          hoverTimer.current = setTimeout(() => setHovered(true), 55)
+          document.body.style.cursor = 'pointer'
+        }
+      }}
+      onPointerOut={(event) => {
+        event.stopPropagation()
+        if (hoverTimer.current) clearTimeout(hoverTimer.current)
+        if (!dragging.current) {
+          hoverTimer.current = setTimeout(() => setHovered(false), 140)
+          document.body.style.cursor = 'default'
+        }
+      }}
+      onPointerDown={(event) => {
+        event.stopPropagation()
+        dragging.current = true
+        dragMoved.current = false
+        dragStart.current.x = event.clientX
+        dragStart.current.y = event.clientY
+        dragVelocity.current.x = 0
+        dragVelocity.current.y = 0
+        document.body.style.cursor = 'grabbing'
+        event.target.setPointerCapture?.(event.pointerId)
+      }}
+      onPointerMove={(event) => {
+        if (!dragging.current) return
+        const distance = Math.hypot(event.clientX - dragStart.current.x, event.clientY - dragStart.current.y)
+        if (distance > 5) dragMoved.current = true
+      }}
+      onPointerUp={(event) => {
+        endDrag(event)
+        if (!dragMoved.current) onOpen(type)
+        event.target.releasePointerCapture?.(event.pointerId)
+      }}
+      onPointerCancel={(event) => {
+        endDrag(event)
+        event.target.releasePointerCapture?.(event.pointerId)
+      }}
+    >
+      {geometry}
+      {isPersonalModel && (
+        <mesh>
+          <boxGeometry args={[0.78, 0.78, 0.78]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      )}
+      {!isPersonalModel && <meshStandardMaterial
+        color={hovered || dragging.current ? settings.accentColor : '#dfe3dd'}
+        emissive={hovered || dragging.current ? settings.accentColor : '#232820'}
+        emissiveIntensity={hovered || dragging.current ? 0.8 : 0.18}
+        roughness={0.48}
+        metalness={0.08}
+      />}
+    </mesh>
+  )
+}
+
+function FallingPrimitives({ onOpen, settings }) {
+  const registry = useRef([])
+  const flakes = useMemo(() => {
+    const types = ['aquarium', 'bamix', 'knife', 'fidget', 'houtrust', 'kas', 'kruk', 'mosquito', 'rail']
+    return Array.from({ length: settings.rainCount }, (_, index) => ({
+      type: types[index % types.length],
+      x: (Math.random() - 0.5) * 13.2,
+      y: 5.8 - (index % 8) * 1.25 + (Math.random() - 0.5) * 0.8,
+      z: (Math.random() - 0.5) * 7,
+      rx: Math.random() * Math.PI,
+      ry: Math.random() * Math.PI,
+      rz: Math.random() * Math.PI,
+      scale: settings.modelScale,
+      speed: 0.34 + Math.random() * 0.28,
+      drift: 0.28 + Math.random() * 0.8,
+      spin: 0.16 + Math.random() * 0.38,
+      phase: Math.random() * Math.PI * 2,
+    }))
+  }, [settings.rainCount, settings.modelScale])
 
   return (
     <>
-      {!betaEnabled && (
-        <button
-          onClick={() => setBetaEnabled(true)}
-          className="beta-button"
-        >
-          Try Beta!
-        </button>
-      )}
-
-      <Leva hidden={!betaEnabled} />
-
-      <Canvas
-        dpr={[1, 2]}
-        gl={{ antialias: true }}
-        camera={{
-          fov: 45,
-          near: 0.1,
-          far: 10000,
-          position: [0, 0,235]
-        }}
-      >
-        <color attach="background" args={['#111']} />
-
-        <Suspense fallback={null}>
-          <Experience betaEnabled={betaEnabled} />
-        </Suspense>
-      </Canvas>
+      {flakes.map((flake, index) => (
+        <PrimitiveFlake key={index} id={index} type={flake.type} initial={flake} onOpen={onOpen} registry={registry} settings={settings} />
+      ))}
     </>
   )
 }
 
+function HomepageScene({ onOpen, settings }) {
+  return (
+    <Canvas
+      dpr={[1, 1.7]}
+      gl={{ antialias: true, alpha: false }}
+      camera={{ fov: 42, position: [0, 0, 8], near: 0.1, far: 40 }}
+    >
+      <color attach="background" args={[settings.sceneColor]} />
+      <fog attach="fog" args={[settings.sceneColor, settings.fogNear, settings.fogFar]} />
+      <ambientLight intensity={settings.ambientLight} />
+      <directionalLight position={[4, 6, 5]} intensity={3.2} color="#78aee8" />
+      <pointLight position={[-4, -1, 3]} intensity={18} distance={8} color={settings.accentColor} />
+      <FallingPrimitives onOpen={onOpen} settings={settings} />
+    </Canvas>
+  )
+}
+
+function PreviewGeometry({ type, modelRef }) {
+  if (['aquarium', 'bamix', 'knife', 'fidget', 'houtrust', 'kas', 'kruk', 'mosquito', 'rail'].includes(type)) {
+    return (
+      <PersonalModel
+        modelRef={modelRef}
+        showMaterials
+        modelIndex={{ aquarium: 0, bamix: 1, knife: 2, fidget: 3, houtrust: 4, kas: 5, kruk: 6, mosquito: 7, rail: 8 }[type]}
+        scale={1.8}
+      />
+    )
+  }
+
+  const geometry = {
+    sphere: <sphereGeometry args={[1.05, 64, 64]} />,
+    torus: <torusGeometry args={[0.95, 0.28, 32, 96]} />,
+    box: <boxGeometry args={[1.7, 1.7, 1.7, 4, 4, 4]} />,
+    cone: <coneGeometry args={[1.08, 2, 64]} />,
+  }[type]
+
+  return (
+    <mesh ref={modelRef}>
+      {geometry}
+      <meshStandardMaterial color="#dbe0dc" roughness={0.38} metalness={0.08} />
+    </mesh>
+  )
+}
+
+function PrimitiveModal({ type, onClose, settings, showRotationHint }) {
+  const modelRef = useRef()
+  const data = PRIMITIVES[type]
+  const [rotationHintVisible, setRotationHintVisible] = useState(showRotationHint)
+
+  useEffect(() => {
+    if (!rotationHintVisible) return
+    const timeout = window.setTimeout(() => setRotationHintVisible(false), 2800)
+    return () => window.clearTimeout(timeout)
+  }, [rotationHintVisible])
+
+  return (
+    <div className="modal-backdrop" key={type} onClick={onClose}>
+      <section className="primitive-modal" role="dialog" aria-modal="true" aria-label={`${data.title} details`} onClick={(event) => event.stopPropagation()}>
+        <header className="preview-titlebar">
+          <h2 className="preview-title">{data.title}</h2>
+          <button className="close-button preview-close" type="button" onClick={onClose} aria-label="Close">×</button>
+        </header>
+        <div className="modal-copy">
+          <span className="modal-kicker">3D OBJECT</span>
+          <p>{data.text}</p>
+        </div>
+        <div className="model-view">
+          <Canvas key={type} dpr={[1, 2]} gl={{ antialias: true, alpha: false }} frameloop="always" camera={{ fov: 38, position: [4, 3.2, 5], near: 0.01, far: 100 }}>
+            <color attach="background" args={[settings.sceneColor]} />
+            <hemisphereLight args={["#a9cbed", settings.sceneColor, 2.2]} />
+            <ambientLight intensity={1.2} />
+            <directionalLight position={[3, 5, 4]} intensity={3.5} color={settings.accentColor} />
+            <directionalLight position={[-4, 1, 2]} intensity={2.2} color="#78aee8" />
+            <Suspense fallback={
+              <mesh>
+                <boxGeometry args={[1.2, 1.2, 1.2]} />
+                <meshStandardMaterial color="#dfe3dd" roughness={0.55} />
+              </mesh>
+            }>
+              <PreviewGeometry type={type} modelRef={modelRef} />
+            </Suspense>
+            <OrbitControls makeDefault target={[0, 0, 0]} enablePan={false} enableDamping dampingFactor={0.06} />
+            <GizmoHelper alignment="bottom-right" margin={[70, 70]}>
+              <GizmoViewport axisColors={[settings.accentColor, '#78aee8', '#dce9f5']} labelColor="#edf0e9" />
+            </GizmoHelper>
+          </Canvas>
+          {rotationHintVisible && (
+            <div className="rotation-hint" aria-hidden="true">
+              <svg className="rotation-hint-hand" viewBox="0 0 32 32" shapeRendering="crispEdges">
+                <path d="M8 28h14v-2h3v-4h2v-8h-3v3h-2V10h-3v5h-2V5h-3v10h-2V3H9v15H7l-4-3-2 3 7 9z" fill="#f4f6ef" stroke="#07131d" strokeWidth="1.5" strokeLinejoin="miter" />
+                <path d="M9 25h13v3H9z" fill="#78aee8" stroke="#07131d" strokeWidth="1" />
+              </svg>
+            </div>
+          )}
+          <span className="orbit-label">DRAG TO ROTATE</span>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function Configurator({ onClose }) {
+  return (
+    <main className="configurator-shell">
+      <button className="configurator-close" type="button" onClick={onClose}>← Back to home</button>
+      <Leva hidden={false} />
+      <Canvas
+        dpr={[1, 2]}
+        gl={{ antialias: true }}
+        camera={{ fov: 45, near: 0.1, far: 10000, position: [0, 0, 235] }}
+      >
+        <color attach="background" args={["#07131d"]} />
+        <Suspense fallback={null}>
+          <Experience betaEnabled />
+        </Suspense>
+      </Canvas>
+    </main>
+  )
+}
+
+function FinishedProjectsPanel({ onClose }) {
+  const [images, setImages] = useState([])
+  const [activeImage, setActiveImage] = useState(null)
+
+  useEffect(() => {
+    fetch('/projects.json')
+      .then((response) => response.ok ? response.json() : [])
+      .then(setImages)
+      .catch(() => setImages([]))
+  }, [])
+
+  return (
+    <div className="projects-backdrop" onClick={onClose}>
+      <section className="projects-grid-panel" role="dialog" aria-modal="true" aria-label="Finished Projects" onClick={(event) => event.stopPropagation()}>
+        <button className="projects-close" type="button" onClick={onClose} aria-label="Close">×</button>
+        <div className="projects-grid-header">
+          <span className="modal-kicker">SELECTED WORK</span>
+          <h2>Finished Projects</h2>
+        </div>
+        <div className="projects-grid">
+          {images.map((image, index) => (
+            <button
+              key={image}
+              type="button"
+              className="projects-grid-item"
+              onClick={() => setActiveImage(index)}
+              aria-label={`Open finished project ${index + 1}`}
+            >
+              <img src={image} alt={`Finished project ${index + 1}`} />
+            </button>
+          ))}
+        </div>
+
+        {activeImage !== null && (
+          <div className="projects-lightbox" role="dialog" aria-modal="true" aria-label="Project image preview" onClick={() => setActiveImage(null)}>
+            <button className="projects-lightbox-close" type="button" onClick={() => setActiveImage(null)} aria-label="Close">×</button>
+            <button
+              className="projects-lightbox-arrow projects-lightbox-prev"
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation()
+                setActiveImage((activeImage - 1 + images.length) % images.length)
+              }}
+              aria-label="Previous image"
+            >‹</button>
+            <img
+              src={images[activeImage]}
+              alt={`Finished project ${activeImage + 1}`}
+              onClick={(event) => event.stopPropagation()}
+            />
+            <button
+              className="projects-lightbox-arrow projects-lightbox-next"
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation()
+                setActiveImage((activeImage + 1) % images.length)
+              }}
+              aria-label="Next image"
+            >›</button>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+const MAX_TOTAL_UPLOAD_BYTES = 10_000_000
+
+function getTotalUploadSize(form) {
+  return Array.from(form.querySelectorAll('input[type="file"]')).reduce(
+    (total, input) => total + Array.from(input.files || []).reduce((size, file) => size + file.size, 0),
+    0,
+  )
+}
+
+function PrintRequestPanel({ isOpen, onClose }) {
+  const [level, setLevel] = useState('simple')
+  const [uploadError, setUploadError] = useState('')
+
+  const handleFileChange = (event) => {
+    const totalSize = getTotalUploadSize(event.currentTarget.form)
+    setUploadError(totalSize > MAX_TOTAL_UPLOAD_BYTES
+      ? 'Total file size must not exceed 10 MB. Remove a file or choose smaller files.'
+      : '')
+  }
+
+  const handleSubmit = (event) => {
+    if (getTotalUploadSize(event.currentTarget) > MAX_TOTAL_UPLOAD_BYTES) {
+      event.preventDefault()
+      setUploadError('Total file size must not exceed 10 MB. Remove a file or choose smaller files.')
+    }
+  }
+
+  return (
+    <div className="simple-panel print-panel" hidden={!isOpen} onClick={onClose}>
+      <section className="print-panel-inner" onClick={(event) => event.stopPropagation()}>
+        <button className="simple-close" type="button" onClick={onClose} aria-label="Close">×</button>
+        <span className="modal-kicker">3D PRINT SERVICE</span>
+        <h2>Request a print</h2>
+
+        <div className="print-levels" role="tablist" aria-label="Request detail level">
+          <button type="button" className={level === 'simple' ? 'active' : ''} onClick={() => { setLevel('simple'); setUploadError('') }}>Simple</button>
+          <button type="button" className={level === 'extended' ? 'active' : ''} onClick={() => { setLevel('extended'); setUploadError('') }}>Detailed</button>
+        </div>
+
+        <form
+          className="print-form"
+          action="https://formsubmit.co/baz_graham@live.nl"
+          method="POST"
+          encType="multipart/form-data"
+          onSubmit={handleSubmit}
+        >
+          <input type="hidden" name="_subject" value="New 3D print request via GeoTune" />
+          <input type="hidden" name="_next" value="https://geotune.nl/" />
+          <input type="hidden" name="_captcha" value="false" />
+          <input type="hidden" name="_template" value="table" />
+          <input type="text" name="_honey" style={{ display: 'none' }} tabIndex="-1" autoComplete="off" />
+
+          <div className="form-row">
+            <label>
+              Name
+              <input type="text" name="Name" required placeholder="Your name" />
+            </label>
+            <label>
+              Email
+              <input type="email" name="Email" required placeholder="you@email.com" />
+            </label>
+          </div>
+
+          <label>
+            What would you like printed?
+            <textarea name="Request" required rows={level === 'simple' ? 5 : 3} placeholder="Briefly describe the object or project..." />
+          </label>
+
+          {level === 'simple' ? (
+            <label>
+              3D file
+              <input type="file" name="Attachment" accept=".stl,.3mf,.step,.stp,.obj,.glb,.gltf" onChange={handleFileChange} />
+            </label>
+          ) : (
+            <>
+              <div className="form-grid">
+                <label>
+                  Material
+                  <select name="Material">
+                    <option value="No preference">No preference</option>
+                    <option value="PLA">PLA</option>
+                    <option value="PETG">PETG</option>
+                    <option value="ABS / ASA">ABS / ASA</option>
+                    <option value="Nylon">Nylon</option>
+                    <option value="TPU / flex">TPU / flex</option>
+                    <option value="Resin">Resin</option>
+                  </select>
+                </label>
+                <label>
+                  Color
+                  <input type="text" name="Color" placeholder="For example: black, red or natural" />
+                </label>
+                <label>
+                  Quantity
+                  <input type="number" name="Quantity" min="1" defaultValue="1" />
+                </label>
+                <label>
+                  Preferred delivery date
+                  <input type="date" name="Preferred delivery date" />
+                </label>
+              </div>
+
+              <div className="form-row">
+                <label>
+                  Dimensions
+                  <input type="text" name="Dimensions" placeholder="L × W × H in mm" />
+                </label>
+              </div>
+
+              <label>
+                Reference photos
+                <input type="file" name="Reference photos" accept="image/*" multiple onChange={handleFileChange} />
+              </label>
+
+              <label>
+                3D model or CAD file
+                <input type="file" name="3D files" accept=".stl,.3mf,.step,.stp,.obj,.glb,.gltf,.zip" multiple onChange={handleFileChange} />
+              </label>
+            </>
+          )}
+
+          {uploadError && <p className="print-form-error" role="alert">{uploadError}</p>}
+
+          <button className="print-submit" type="submit">Send request <span>→</span></button>
+        </form>
+      </section>
+    </div>
+  )
+}
+
+function SimplePanel({ onClose }) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <section className="simple-panel contact-panel" role="dialog" aria-modal="true" aria-label="Contact" onClick={(event) => event.stopPropagation()}>
+        <button className="simple-close" type="button" onClick={onClose} aria-label="Close">×</button>
+        <span className="modal-kicker">GEOTUNE</span>
+        <h2>Hi, welcome!</h2>
+        <p>I'm based in The Hague, where I spend some of my time bringing ideas to life through 3D printing. This website is a little collection of things I make, things I experiment with and occasionally some other ideas that find their way onto the page.</p>
+        <p>I enjoy making things that people are genuinely happy with. Making a profit isn't really the main driving force behind what I do. I'm much more interested in the process, the challenge and seeing an idea turn into something tangible.</p>
+        <p>Curious about 3D printing but not sure where to start? I'm always happy to share what I've learned and show you what's possible before you decide to buy a printer yourself.</p>
+        <p>One of the things I enjoy most is hearing other people's ideas. They often make me look at things differently, question what I thought I knew or explore directions I hadn't considered before.</p>
+        <p>That's what keeps things interesting for me.</p>
+        <p>You can also find me on <a href="https://makerworld.com/en/@GeoTune/upload" target="_blank" rel="noopener noreferrer">MakerWorld</a>.</p>
+        <p>And just so you know: Dutch is perfectly fine too! Feel free to get in touch in either English or Dutch.</p>
+      </section>
+    </div>
+  )
+}
+
+const DEFAULT_SETTINGS = {
+  rainCount: 32,
+  fallSpeed: 1,
+  driftSpeed: 1,
+  spinSpeed: 1,
+  modelScale: 1,
+  fogNear: 6.5,
+  fogFar: 13,
+  ambientLight: 0.7,
+  grainOpacity: 0.14,
+  logoSize: 250,
+  logoOffset: 148,
+  menuWidth: 260,
+  accentColor: '#f28c28',
+  sceneColor: '#07131d',
+  paused: false,
+  grain: true,
+  reduceMotion: false,
+}
+
+function SettingsPanel({ settings, updateSetting, resetSettings, onClose }) {
+  const presets = {
+    Retro: { accentColor: '#f28c28', sceneColor: '#07131d' },
+    Ocean: { accentColor: '#77c9c5', sceneColor: '#081d2a' },
+    Sunset: { accentColor: '#ff6b45', sceneColor: '#261018' },
+    Mono: { accentColor: '#e4e4e4', sceneColor: '#101010' },
+  }
+
+  const applyPreset = (preset) => {
+    updateSetting('accentColor', preset.accentColor)
+    updateSetting('sceneColor', preset.sceneColor)
+  }
+
+  return (
+    <aside className="settings-panel" role="dialog" aria-label="Website settings">
+      <div className="settings-header">
+        <div>
+          <span>SECRET WORKSHOP</span>
+          <h2>Site Settings</h2>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close settings">×</button>
+      </div>
+
+      <div className="settings-scroll">
+        <section>
+          <h3>Atmosphere</h3>
+          <label>Rain count <output>{settings.rainCount}</output><input type="range" min="8" max="64" step="4" value={settings.rainCount} onChange={(event) => updateSetting('rainCount', Number(event.target.value))} /></label>
+          <label>Fall speed <output>{settings.fallSpeed.toFixed(2)}×</output><input type="range" min="0.25" max="2.5" step="0.05" value={settings.fallSpeed} onChange={(event) => updateSetting('fallSpeed', Number(event.target.value))} /></label>
+          <label>Drift <output>{settings.driftSpeed.toFixed(2)}×</output><input type="range" min="0" max="2.5" step="0.05" value={settings.driftSpeed} onChange={(event) => updateSetting('driftSpeed', Number(event.target.value))} /></label>
+          <label>Rotation <output>{settings.spinSpeed.toFixed(2)}×</output><input type="range" min="0" max="2.5" step="0.05" value={settings.spinSpeed} onChange={(event) => updateSetting('spinSpeed', Number(event.target.value))} /></label>
+          <label>Model size <output>{Math.round(settings.modelScale * 100)}%</output><input type="range" min="0.6" max="1.8" step="0.05" value={settings.modelScale} onChange={(event) => updateSetting('modelScale', Number(event.target.value))} /></label>
+        </section>
+
+        <section>
+          <h3>Weather</h3>
+          <label>Fog near <output>{settings.fogNear.toFixed(1)}</output><input type="range" min="1" max="10" step="0.5" value={settings.fogNear} onChange={(event) => updateSetting('fogNear', Number(event.target.value))} /></label>
+          <label>Fog far <output>{settings.fogFar.toFixed(1)}</output><input type="range" min="8" max="25" step="0.5" value={settings.fogFar} onChange={(event) => updateSetting('fogFar', Number(event.target.value))} /></label>
+          <label>Light <output>{settings.ambientLight.toFixed(1)}</output><input type="range" min="0" max="3" step="0.1" value={settings.ambientLight} onChange={(event) => updateSetting('ambientLight', Number(event.target.value))} /></label>
+          <label>Grain <output>{Math.round(settings.grainOpacity * 100)}%</output><input type="range" min="0" max="0.35" step="0.01" value={settings.grainOpacity} onChange={(event) => updateSetting('grainOpacity', Number(event.target.value))} /></label>
+        </section>
+
+        <section>
+          <h3>Layout</h3>
+          <label>Logo size <output>{settings.logoSize}px</output><input type="range" min="160" max="340" step="10" value={settings.logoSize} onChange={(event) => updateSetting('logoSize', Number(event.target.value))} /></label>
+          <label>Logo height <output>{settings.logoOffset}px</output><input type="range" min="70" max="210" step="2" value={settings.logoOffset} onChange={(event) => updateSetting('logoOffset', Number(event.target.value))} /></label>
+          <label>Menu width <output>{settings.menuWidth}px</output><input type="range" min="220" max="420" step="10" value={settings.menuWidth} onChange={(event) => updateSetting('menuWidth', Number(event.target.value))} /></label>
+        </section>
+
+        <section>
+          <h3>Color presets</h3>
+          <div className="settings-presets">
+            {Object.entries(presets).map(([name, preset]) => (
+              <button key={name} type="button" onClick={() => applyPreset(preset)}>
+                <span style={{ background: preset.accentColor }} />{name}
+              </button>
+            ))}
+          </div>
+          <div className="settings-colors">
+            <label>Accent <input type="color" value={settings.accentColor} onChange={(event) => updateSetting('accentColor', event.target.value)} /></label>
+            <label>Scene <input type="color" value={settings.sceneColor} onChange={(event) => updateSetting('sceneColor', event.target.value)} /></label>
+          </div>
+        </section>
+
+        <section>
+          <h3>Modes</h3>
+          <label className="settings-toggle"><span>Pause rain</span><input type="checkbox" checked={settings.paused} onChange={(event) => updateSetting('paused', event.target.checked)} /></label>
+          <label className="settings-toggle"><span>Show grain</span><input type="checkbox" checked={settings.grain} onChange={(event) => updateSetting('grain', event.target.checked)} /></label>
+          <label className="settings-toggle"><span>Reduce motion</span><input type="checkbox" checked={settings.reduceMotion} onChange={(event) => updateSetting('reduceMotion', event.target.checked)} /></label>
+        </section>
+
+        <button className="settings-reset" type="button" onClick={resetSettings}>Reset all settings</button>
+      </div>
+    </aside>
+  )
+}
+
+function App() {
+  const previewHash = window.location.hash.startsWith('#preview-')
+    ? window.location.hash.replace('#preview-', '')
+    : null
+  const validPreviewTypes = ['aquarium', 'bamix', 'knife', 'fidget', 'houtrust', 'kas', 'kruk', 'mosquito', 'rail']
+  const hashPreview = validPreviewTypes.includes(previewHash) ? previewHash : null
+  const [modalPrimitive, setModalPrimitive] = useState(hashPreview)
+  const [hasShownRotationHint, setHasShownRotationHint] = useState(false)
+  const [mode, setMode] = useState('home')
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settings, setSettings] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('geotune-site-settings'))
+      return saved ? { ...DEFAULT_SETTINGS, ...saved } : DEFAULT_SETTINGS
+    } catch {
+      return DEFAULT_SETTINGS
+    }
+  })
+
+  const updateSetting = (key, value) => {
+    setSettings((current) => ({ ...current, [key]: value }))
+  }
+
+  const resetSettings = () => {
+    setSettings(DEFAULT_SETTINGS)
+  }
+
+  useEffect(() => {
+    if (modalPrimitive) setHasShownRotationHint(true)
+  }, [modalPrimitive])
+
+  useEffect(() => {
+    localStorage.setItem('geotune-site-settings', JSON.stringify(settings))
+    document.documentElement.style.setProperty('--accent', settings.accentColor)
+    document.documentElement.style.setProperty('--scene', settings.sceneColor)
+    document.documentElement.style.setProperty('--grain-opacity', settings.grain ? settings.grainOpacity : 0)
+    document.documentElement.style.setProperty('--logo-size', `${settings.logoSize}px`)
+    document.documentElement.style.setProperty('--logo-offset', `${settings.logoOffset}px`)
+    document.documentElement.style.setProperty('--menu-width', `${settings.menuWidth}px`)
+  }, [settings])
+
+  return (
+    <div className="app-shell">
+      {mode !== 'configurator' && (
+        <main className="homepage">
+          <HomepageScene settings={settings} onOpen={(type) => {
+            window.history.replaceState(null, '', `#preview-${type}`)
+            setModalPrimitive(type)
+          }} />
+          <div className="grain" />
+          {mode === 'home' && (
+            <>
+              <header className="brand-lockup">
+                <img src="/LogoM.png" alt="Geotune" />
+              </header>
+              <nav className="main-menu" aria-label="Main menu">
+                <button type="button" onClick={() => setMode('print')}>3D print service</button>
+                <button type="button" onClick={() => setMode('projects')}>Finished Projects</button>
+                <button type="button" onClick={() => setMode('configurator')}>3D configurator (Beta)</button>
+                <button type="button" onClick={() => setMode('contact')}>Contact</button>
+              </nav>
+            </>
+          )}
+        </main>
+      )}
+
+      <PrintRequestPanel isOpen={mode === 'print'} onClose={() => setMode('home')} />
+      {mode === 'projects' && <FinishedProjectsPanel onClose={() => setMode('home')} />}
+      {mode === 'contact' && <SimplePanel onClose={() => setMode('home')} />}
+      {mode === 'configurator' && <Configurator onClose={() => setMode('home')} />}
+      <button
+        type="button"
+        className="settings-gear"
+        onClick={() => setSettingsOpen((open) => !open)}
+        aria-label="Open website settings"
+      >⚙</button>
+      {settingsOpen && (
+        <SettingsPanel
+          settings={settings}
+          updateSetting={updateSetting}
+          resetSettings={resetSettings}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+      {modalPrimitive && <PrimitiveModal type={modalPrimitive} settings={settings} showRotationHint={!hasShownRotationHint && !settings.reduceMotion} onClose={() => {
+        window.history.replaceState(null, '', window.location.pathname)
+        setModalPrimitive(null)
+      }} />}
+    </div>
+  )
+}
+
 const rootElement = document.querySelector('#root')
-const root = ReactDOM.createRoot(rootElement)
+const root = globalThis.__geotuneRoot ??= ReactDOM.createRoot(rootElement)
 
 root.render(<App />)

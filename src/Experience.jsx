@@ -53,7 +53,7 @@ export default function Experience({ betaEnabled }) {
     const object = activeRef.current
 
     if (!object) {
-      console.error('Geen object gevonden om te exporteren.')
+      console.error('No object found to export.')
       return
     }
 

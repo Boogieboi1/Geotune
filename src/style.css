@@ -6,7 +6,7 @@ body,
     left: 0;
     width: 100%;
     height: 100%;
-    background: black;
+    background: #07131d;
 }
 
 .beta-button {
@@ -17,14 +17,14 @@ body,
     padding: 10px 16px;
     cursor: pointer;
 
-    background: white;
-    color: black;
+    background: var(--accent, #f28c28);
+    color: #07131d;
     border: none;
     border-radius: 8px;
 
     will-change: box-shadow, filter;
 
-    box-shadow: 0 3px 10px rgba(255,255,255,0.1);
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--accent, #f28c28) 10%, transparent);
 
     animation: pulse 2s ease-in-out infinite;
     transition: box-shadow 0.2s ease, filter 0.2s ease;
@@ -32,18 +32,18 @@ body,
 
 @keyframes pulse {
     0% {
-        box-shadow: 0 3px 10px rgba(255,255,255,0.1);
+        box-shadow: 0 3px 10px color-mix(in srgb, var(--accent, #f28c28) 10%, transparent);
         filter: brightness(1);
     }
     50% {
         /* glow effect */
         box-shadow: 
-            0 0 12px rgba(255,255,255,0.4),
-            0 0 30px rgba(255,255,255,0.2);
+            0 0 12px color-mix(in srgb, var(--accent, #f28c28) 40%, transparent),
+            0 0 30px color-mix(in srgb, var(--accent, #f28c28) 20%, transparent);
         filter: brightness(1.15);
     }
     100% {
-        box-shadow: 0 3px 10px rgba(255,255,255,0.1);
+        box-shadow: 0 3px 10px color-mix(in srgb, var(--accent, #f28c28) 10%, transparent);
         filter: brightness(1);
     }
 }
@@ -51,7 +51,7 @@ body,
 .beta-button:hover {
     animation: none;
     box-shadow: 
-        0 0 10px rgba(255,255,255,0.4),
-        0 0 25px rgba(255,255,255,0.25);
+        0 0 10px color-mix(in srgb, var(--accent, #f28c28) 40%, transparent),
+        0 0 25px color-mix(in srgb, var(--accent, #f28c28) 25%, transparent);
     filter: brightness(1.1);
 }
