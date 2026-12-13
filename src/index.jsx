@@ -934,7 +934,7 @@ function PrintRequestPanel({ isOpen, onClose }) {
           onSubmit={handleSubmit}
         >
           <input type="hidden" name="_subject" value="New 3D print request via GeoTune" />
-          <input type="hidden" name="_next" value="https://geotune.nl/" />
+          <input type="hidden" name="_next" value="https://www.geotune.nl/" />
           <input type="hidden" name="_captcha" value="false" />
           <input type="hidden" name="_template" value="table" />
           <input type="text" name="_honey" style={{ display: 'none' }} tabIndex="-1" autoComplete="off" />
@@ -1016,13 +1016,6 @@ function PrintRequestPanel({ isOpen, onClose }) {
                 <label>
                   Preferred delivery date
                   <input type="date" name="Preferred delivery date" />
-                </label>
-              </div>
-
-              <div className="form-row">
-                <label>
-                  Dimensions
-                  <input type="text" name="Dimensions" placeholder="L × W × H in mm" />
                 </label>
               </div>
 
