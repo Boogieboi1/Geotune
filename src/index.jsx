@@ -7,7 +7,7 @@ import './settings.css'
 import ReactDOM from 'react-dom/client'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { GizmoHelper, GizmoViewport, OrbitControls } from '@react-three/drei'
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Leva } from 'leva'
 import * as THREE from 'three'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
@@ -162,6 +162,7 @@ gltfLoader.setDRACOLoader(dracoLoader)
 gltfLoader.setKTX2Loader(ktx2Loader)
 gltfLoader.setMeshoptDecoder(MeshoptDecoder)
 const modelLoadCache = new Map()
+const loadedModelCache = new Map()
 let ktx2SupportDetected = false
 
 function loadModel(url, renderer) {
@@ -173,7 +174,10 @@ function loadModel(url, renderer) {
   let load = modelLoadCache.get(url)
   if (!load) {
     load = new Promise((resolve, reject) => {
-      gltfLoader.load(url, resolve, undefined, reject)
+      gltfLoader.load(url, (gltf) => {
+        loadedModelCache.set(url, gltf.scene)
+        resolve(gltf)
+      }, undefined, reject)
     })
     modelLoadCache.set(url, load)
     load.catch(() => {
@@ -183,13 +187,21 @@ function loadModel(url, renderer) {
   return load
 }
 
-function PersonalModel({ hovered = false, showMaterials = false, modelRef, scale = 1, modelIndex = 0 }) {
+function PersonalModel({ hovered = false, showMaterials = false, modelRef, scale = 1, modelIndex = 0, onLoaded }) {
   const { gl } = useThree()
-  const [loadedScene, setLoadedScene] = useState(null)
+  const [loadedScene, setLoadedScene] = useState(
+    () => loadedModelCache.get(PERSONAL_MODELS[modelIndex].url) || null
+  )
 
   useEffect(() => {
     let disposed = false
     const url = PERSONAL_MODELS[modelIndex].url
+    const cachedScene = loadedModelCache.get(url)
+    if (cachedScene) {
+      setLoadedScene(cachedScene)
+      return () => { disposed = true }
+    }
+
     loadModel(url, gl).then((gltf) => {
       if (!disposed) setLoadedScene(gltf.scene)
     }).catch((error) => {
@@ -267,12 +279,19 @@ function PersonalModel({ hovered = false, showMaterials = false, modelRef, scale
     return clone
   }, [loadedScene, scale, showMaterials, modelIndex])
 
+  useEffect(() => {
+    if (model) onLoaded?.()
+  }, [model, onLoaded])
+
   if (!model) return null
   return <primitive ref={modelRef} object={model} />
 }
 
 function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
   const mesh = useRef()
+  const isPersonalModel = PERSONAL_MODEL_IDS.includes(type)
+  const [modelReady, setModelReady] = useState(!isPersonalModel)
+  const markModelReady = useCallback(() => setModelReady(true), [])
   const [hovered, setHovered] = useState(false)
   const hoverTimer = useRef(null)
   const hoverScale = useRef(initial.scale)
@@ -287,7 +306,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
   const dragPoint = useMemo(() => new THREE.Vector3(), [])
 
   useFrame((state, delta) => {
-    if (!mesh.current) return
+    if (!mesh.current || !modelReady) return
 
     const targetScale = hovered || dragging.current ? initial.scale * 1.12 : initial.scale
     hoverScale.current = THREE.MathUtils.lerp(
@@ -336,15 +355,16 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
         mesh.current.position.y = -5.8
         velocity.current.y = Math.abs(velocity.current.y) * 0.38
       } else {
-        mesh.current.position.y = 6.2
+        mesh.current.position.y = initial.y
         mesh.current.position.x = (Math.random() - 0.5) * 12
         velocity.current.x = 0
         velocity.current.y = 0
       }
     }
 
-    if (mesh.current.position.y > 6.2) {
-      mesh.current.position.y = 6.2
+    const upperLimit = Math.max(6.2, initial.y)
+    if (mesh.current.position.y > upperLimit) {
+      mesh.current.position.y = upperLimit
       velocity.current.y = -Math.abs(velocity.current.y) * 0.35
     }
 
@@ -396,8 +416,6 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
     }
   })
 
-  const isPersonalModel = PERSONAL_MODEL_IDS.includes(type)
-
   const geometry = isPersonalModel
     ? (
         <Suspense fallback={
@@ -411,6 +429,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
             showMaterials={hovered || dragging.current}
             modelIndex={getPersonalModelIndex(type)}
             scale={0.62}
+            onLoaded={markModelReady}
           />
         </Suspense>
       )
@@ -437,6 +456,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
   return (
     <mesh
       ref={mesh}
+      visible={modelReady}
       position={[initial.x, initial.y, initial.z]}
       rotation={[initial.rx, initial.ry, initial.rz]}
       onPointerOver={(event) => {
@@ -505,7 +525,7 @@ function FallingPrimitives({ onOpen, settings }) {
     return Array.from({ length: settings.rainCount }, (_, index) => ({
       type: PERSONAL_MODEL_IDS[index % PERSONAL_MODEL_IDS.length],
       x: (Math.random() - 0.5) * 13.2,
-      y: 5.8 - (index % 8) * 1.25 + (Math.random() - 0.5) * 0.8,
+      y: 6.5 + (index / Math.max(settings.rainCount - 1, 1)) * 6 + (Math.random() - 0.5) * 0.16,
       z: (Math.random() - 0.5) * 7,
       rx: Math.random() * Math.PI,
       ry: Math.random() * Math.PI,
@@ -608,7 +628,7 @@ function PrimitiveModal({ type, onClose, settings, showRotationHint }) {
             }>
               <PreviewGeometry type={type} modelRef={modelRef} />
             </Suspense>
-            <OrbitControls makeDefault target={[0, 0, 0]} enablePan={false} enableDamping dampingFactor={0.06} />
+            <OrbitControls makeDefault target={[0, 0, 0]} enablePan enableDamping dampingFactor={0.06} />
             <GizmoHelper alignment="bottom-right" margin={[70, 70]}>
               <GizmoViewport axisColors={[settings.accentColor, '#78aee8', '#dce9f5']} labelColor="#edf0e9" />
             </GizmoHelper>
@@ -621,7 +641,7 @@ function PrimitiveModal({ type, onClose, settings, showRotationHint }) {
               </svg>
             </div>
           )}
-          <span className="orbit-label">DRAG TO ROTATE</span>
+          <span className="orbit-label">DRAG TO ROTATE · RIGHT-CLICK TO PAN</span>
         </div>
       </section>
     </div>
@@ -1228,7 +1248,7 @@ function App() {
                 <button type="button" onClick={() => setMode('print')}>3D print service</button>
                 <button type="button" onClick={() => setMode('projects')}>Finished Projects</button>
                 <button type="button" onClick={() => setMode('configurator')}>3D configurator (Beta)</button>
-                <button type="button" onClick={() => setMode('contact')}>Contact</button>
+                <button type="button" onClick={() => setMode('contact')}>About me</button>
               </nav>
             </>
           )}
