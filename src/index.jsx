@@ -134,6 +134,22 @@ const PERSONAL_MODEL_IDS = PERSONAL_MODELS.map((model) => model.id)
 const getPersonalModelIndex = (type) => PERSONAL_MODELS.findIndex((model) => model.id === type)
 const TOP_SPAWN_Y = 6.8
 
+function useEscapeKey(onEscape, enabled = true) {
+  useEffect(() => {
+    if (!enabled) return undefined
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onEscape()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [enabled, onEscape])
+}
+
 function createFlake(index, count, initial = false) {
   return {
     type: PERSONAL_MODEL_IDS[index % PERSONAL_MODEL_IDS.length],
@@ -612,6 +628,8 @@ function PrimitiveModal({ type, onClose, settings, showRotationHint }) {
   const data = PRIMITIVES[type]
   const [rotationHintVisible, setRotationHintVisible] = useState(showRotationHint)
 
+  useEscapeKey(onClose)
+
   useEffect(() => {
     if (!rotationHintVisible) return
     const timeout = window.setTimeout(() => setRotationHintVisible(false), 2800)
@@ -665,6 +683,8 @@ function PrimitiveModal({ type, onClose, settings, showRotationHint }) {
 }
 
 function Configurator({ onClose }) {
+  useEscapeKey(onClose)
+
   return (
     <main className="configurator-shell">
       <button className="configurator-close" type="button" onClick={onClose}>← Back to home</button>
@@ -686,6 +706,11 @@ function Configurator({ onClose }) {
 function FinishedProjectsPanel({ onClose }) {
   const [images, setImages] = useState([])
   const [activeImage, setActiveImage] = useState(null)
+
+  useEscapeKey(() => {
+    if (activeImage === null) onClose()
+    else setActiveImage(null)
+  })
 
   useEffect(() => {
     fetch('/projects.json')
@@ -908,6 +933,8 @@ function PrintRequestPanel({ isOpen, onClose }) {
   const [modelFileCount, setModelFileCount] = useState(1)
   const [modelFiles, setModelFiles] = useState([])
 
+  useEscapeKey(onClose, isOpen)
+
   const handleFileChange = (event) => {
     const totalSize = getTotalUploadSize(event.currentTarget.form)
     setUploadError(totalSize > MAX_TOTAL_UPLOAD_BYTES
@@ -1099,6 +1126,8 @@ function PrintRequestPanel({ isOpen, onClose }) {
 }
 
 function SimplePanel({ onClose }) {
+  useEscapeKey(onClose)
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <section className="simple-panel contact-panel" role="dialog" aria-modal="true" aria-label="Contact" onClick={(event) => event.stopPropagation()}>
@@ -1138,6 +1167,8 @@ const DEFAULT_SETTINGS = {
 }
 
 function SettingsPanel({ settings, updateSetting, resetSettings, onClose }) {
+  useEscapeKey(onClose)
+
   const presets = {
     Retro: { accentColor: '#f28c28', sceneColor: '#07131d' },
     Ocean: { accentColor: '#77c9c5', sceneColor: '#081d2a' },
@@ -1255,28 +1286,26 @@ function App() {
 
   return (
     <div className="app-shell">
-      {mode !== 'configurator' && (
-        <main className="homepage">
-          <HomepageScene settings={settings} onOpen={(type) => {
-            window.history.replaceState(null, '', `#preview-${type}`)
-            setModalPrimitive(type)
-          }} />
-          <div className="grain" />
-          {mode === 'home' && (
-            <>
-              <header className="brand-lockup">
-                <img src="/LogoM.png" alt="Geotune" />
-              </header>
-              <nav className="main-menu" aria-label="Main menu">
-                <button type="button" onClick={() => setMode('print')}>3D print service</button>
-                <button type="button" onClick={() => setMode('projects')}>Finished Projects</button>
-                <button type="button" onClick={() => setMode('configurator')}>3D configurator (Beta)</button>
-                <button type="button" onClick={() => setMode('contact')}>About me</button>
-              </nav>
-            </>
-          )}
-        </main>
-      )}
+      <main className={`homepage${mode === 'configurator' ? ' homepage-hidden' : ''}`} aria-hidden={mode === 'configurator'}>
+        <HomepageScene settings={settings} onOpen={(type) => {
+          window.history.replaceState(null, '', `#preview-${type}`)
+          setModalPrimitive(type)
+        }} />
+        <div className="grain" />
+        {mode === 'home' && (
+          <>
+            <header className="brand-lockup">
+              <img src="/LogoM.png" alt="Geotune" />
+            </header>
+            <nav className="main-menu" aria-label="Main menu">
+              <button type="button" onClick={() => setMode('print')}>3D print service</button>
+              <button type="button" onClick={() => setMode('projects')}>Finished Projects</button>
+              <button type="button" onClick={() => setMode('configurator')}>3D configurator (Beta)</button>
+              <button type="button" onClick={() => setMode('contact')}>About me</button>
+            </nav>
+          </>
+        )}
+      </main>
 
       <PrintRequestPanel isOpen={mode === 'print'} onClose={() => setMode('home')} />
       {mode === 'projects' && <FinishedProjectsPanel onClose={() => setMode('home')} />}

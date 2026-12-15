@@ -9,12 +9,21 @@
 
 * { box-sizing: border-box; }
 button, input, textarea, select { font: inherit; }
-button { cursor: pointer; }
+button {
+  cursor: pointer;
+  caret-color: transparent;
+  user-select: none;
+}
 
 .homepage,
 .configurator-shell {
   position: fixed;
   inset: 0;
+}
+
+.homepage-hidden {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .homepage canvas,
