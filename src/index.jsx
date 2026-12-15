@@ -132,6 +132,25 @@ const PERSONAL_MODELS = [
 
 const PERSONAL_MODEL_IDS = PERSONAL_MODELS.map((model) => model.id)
 const getPersonalModelIndex = (type) => PERSONAL_MODELS.findIndex((model) => model.id === type)
+const TOP_SPAWN_Y = 6.8
+
+function createFlake(index, count, initial = false) {
+  return {
+    type: PERSONAL_MODEL_IDS[index % PERSONAL_MODEL_IDS.length],
+    x: (Math.random() - 0.5) * 13.2,
+    y: initial
+      ? -4.8 + (index / Math.max(count - 1, 1)) * 11.3 + (Math.random() - 0.5) * 0.16
+      : TOP_SPAWN_Y + (Math.random() - 0.5) * 0.16,
+    z: (Math.random() - 0.5) * 7,
+    rx: Math.random() * Math.PI,
+    ry: Math.random() * Math.PI,
+    rz: Math.random() * Math.PI,
+    speed: 0.34 + Math.random() * 0.28,
+    drift: 0.28 + Math.random() * 0.8,
+    spin: 0.16 + Math.random() * 0.38,
+    phase: Math.random() * Math.PI * 2,
+  }
+}
 
 const PRIMITIVES = {
   sphere: {
@@ -294,7 +313,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
   const markModelReady = useCallback(() => setModelReady(true), [])
   const [hovered, setHovered] = useState(false)
   const hoverTimer = useRef(null)
-  const hoverScale = useRef(initial.scale)
+  const hoverScale = useRef(settings.modelScale)
   const dragging = useRef(false)
   const dragMoved = useRef(false)
   const dragStart = useRef({ x: 0, y: 0 })
@@ -308,7 +327,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
   useFrame((state, delta) => {
     if (!mesh.current || !modelReady) return
 
-    const targetScale = hovered || dragging.current ? initial.scale * 1.12 : initial.scale
+    const targetScale = hovered || dragging.current ? settings.modelScale * 1.12 : settings.modelScale
     hoverScale.current = THREE.MathUtils.lerp(
       hoverScale.current,
       targetScale,
@@ -355,20 +374,20 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
         mesh.current.position.y = -5.8
         velocity.current.y = Math.abs(velocity.current.y) * 0.38
       } else {
-        mesh.current.position.y = initial.y
+        mesh.current.position.y = TOP_SPAWN_Y + (Math.random() - 0.5) * 0.16
         mesh.current.position.x = (Math.random() - 0.5) * 12
         velocity.current.x = 0
         velocity.current.y = 0
       }
     }
 
-    const upperLimit = Math.max(6.2, initial.y)
+    const upperLimit = TOP_SPAWN_Y
     if (mesh.current.position.y > upperLimit) {
       mesh.current.position.y = upperLimit
       velocity.current.y = -Math.abs(velocity.current.y) * 0.35
     }
 
-    registry.current[id] = { mesh: mesh.current, dragging: dragging.current, velocity: velocity.current, scale: initial.scale }
+    registry.current[id] = { mesh: mesh.current, dragging: dragging.current, velocity: velocity.current, scale: settings.modelScale }
 
     for (let index = 0; index < registry.current.length; index++) {
       const other = registry.current[index]
@@ -521,22 +540,19 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
 
 function FallingPrimitives({ onOpen, settings }) {
   const registry = useRef([])
-  const flakes = useMemo(() => {
-    return Array.from({ length: settings.rainCount }, (_, index) => ({
-      type: PERSONAL_MODEL_IDS[index % PERSONAL_MODEL_IDS.length],
-      x: (Math.random() - 0.5) * 13.2,
-      y: -4.8 + (index / Math.max(settings.rainCount - 1, 1)) * 11.3 + (Math.random() - 0.5) * 0.16,
-      z: (Math.random() - 0.5) * 7,
-      rx: Math.random() * Math.PI,
-      ry: Math.random() * Math.PI,
-      rz: Math.random() * Math.PI,
-      scale: settings.modelScale,
-      speed: 0.34 + Math.random() * 0.28,
-      drift: 0.28 + Math.random() * 0.8,
-      spin: 0.16 + Math.random() * 0.38,
-      phase: Math.random() * Math.PI * 2,
-    }))
-  }, [settings.rainCount, settings.modelScale])
+  const allFlakes = useRef([])
+  if (allFlakes.current.length === 0 && settings.rainCount > 0) {
+    allFlakes.current = Array.from(
+      { length: settings.rainCount },
+      (_, index) => createFlake(index, settings.rainCount, true)
+    )
+  }
+
+  while (allFlakes.current.length < settings.rainCount) {
+    allFlakes.current.push(createFlake(allFlakes.current.length, settings.rainCount))
+  }
+
+  const flakes = allFlakes.current.slice(0, settings.rainCount)
 
   return (
     <>
