@@ -525,7 +525,7 @@ function FallingPrimitives({ onOpen, settings }) {
     return Array.from({ length: settings.rainCount }, (_, index) => ({
       type: PERSONAL_MODEL_IDS[index % PERSONAL_MODEL_IDS.length],
       x: (Math.random() - 0.5) * 13.2,
-      y: 6.5 + (index / Math.max(settings.rainCount - 1, 1)) * 6 + (Math.random() - 0.5) * 0.16,
+      y: -4.8 + (index / Math.max(settings.rainCount - 1, 1)) * 11.3 + (Math.random() - 0.5) * 0.16,
       z: (Math.random() - 0.5) * 7,
       rx: Math.random() * Math.PI,
       ry: Math.random() * Math.PI,
