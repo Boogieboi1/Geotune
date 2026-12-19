@@ -927,8 +927,9 @@ function getTotalUploadSize(form) {
   )
 }
 
-function PrintRequestPanel({ isOpen, onClose }) {
+function PrintRequestPanel({ isOpen, onClose, onSubmitted }) {
   const [uploadError, setUploadError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [previewFile, setPreviewFile] = useState(null)
   const [modelFileCount, setModelFileCount] = useState(1)
   const [modelFiles, setModelFiles] = useState([])
@@ -960,10 +961,46 @@ function PrintRequestPanel({ isOpen, onClose }) {
     setModelFileCount((count) => Math.max(1, count - 1))
   }
 
-  const handleSubmit = (event) => {
-    if (getTotalUploadSize(event.currentTarget) > MAX_TOTAL_UPLOAD_BYTES) {
-      event.preventDefault()
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+
+    if (getTotalUploadSize(form) > MAX_TOTAL_UPLOAD_BYTES) {
       setUploadError('Total file size must not exceed 10 MB. Remove a file or choose smaller files.')
+      return
+    }
+
+    setUploadError('')
+    setIsSubmitting(true)
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 60000)
+
+    try {
+      const response = await fetch('https://formsubmit.co/ajax/baz_graham@live.nl', {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        body: new FormData(form),
+        signal: controller.signal,
+      })
+      let result = null
+      try {
+        result = await response.json()
+      } catch {
+        result = null
+      }
+      if (!response.ok || (result && result.success === false)) {
+        throw new Error(result?.message || 'The form service could not accept this request.')
+      }
+      onSubmitted(String(new FormData(form).get('Name') || ''))
+    } catch (error) {
+      setUploadError(
+        error.name === 'AbortError'
+          ? 'Sending timed out. Please check your connection and try again.'
+          : `We couldn’t send the request. ${error.message || 'Please try again.'}`,
+      )
+    } finally {
+      window.clearTimeout(timeout)
+      setIsSubmitting(false)
     }
   }
 
@@ -995,9 +1032,10 @@ function PrintRequestPanel({ isOpen, onClose }) {
           method="POST"
           encType="multipart/form-data"
           onSubmit={handleSubmit}
+          aria-busy={isSubmitting}
         >
           <input type="hidden" name="_subject" value="New 3D print request via GeoTune" />
-          <input type="hidden" name="_next" value="https://geotune.nl/" />
+          <input type="hidden" name="_next" value="https://geotune.nl/?submitted=1" />
           <input type="hidden" name="_captcha" value="false" />
           <input type="hidden" name="_template" value="table" />
           <input type="text" name="_honey" style={{ display: 'none' }} tabIndex="-1" autoComplete="off" />
@@ -1118,10 +1156,175 @@ function PrintRequestPanel({ isOpen, onClose }) {
           {uploadError && <p className="print-form-error" role="alert">{uploadError}</p>}
 
           <p className="print-price-note">The price depends on factors like material, size, print time and any finishing needed. I’ll confirm the price with you before printing.</p>
-          <button className="print-submit" type="submit">Send print request <span>→</span></button>
+          <button className={`print-submit${isSubmitting ? ' is-sending' : ''}`} type="submit" disabled={isSubmitting}>
+            <span className="print-submit-label">
+              {isSubmitting ? 'Sending your request…' : 'Send print request'}
+            </span>
+            <span className="print-submit-indicator" aria-hidden="true">
+              {isSubmitting ? <span className="print-submit-spinner" /> : '→'}
+            </span>
+          </button>
+          {isSubmitting && (
+            <p className="print-submit-status" role="status" aria-live="polite">
+              Please keep this page open. We’re uploading your request and files.
+            </p>
+          )}
         </form>
       </section>
     </div>
+  )
+}
+
+const getSuccessMessage = (name) => {
+  const fullName = String(name || '').trim()
+  return fullName
+    ? `Thanks, ${fullName}. Your form was sent successfully. We’ll get in touch with you within 24 hours.`
+    : 'Your form was sent successfully. We’ll get in touch with you within 24 hours.'
+}
+
+function SmashBurst({ position }) {
+  const pieces = useMemo(() => Array.from({ length: 14 }, (_, index) => ({
+    id: index,
+    direction: new THREE.Vector3(
+      (Math.random() - .5) * 3,
+      Math.random() * 2,
+      (Math.random() - .5) * 3,
+    ).normalize(),
+  })), [])
+  const group = useRef()
+
+  useFrame((_, delta) => {
+    if (!group.current) return
+    group.current.children.forEach((piece, index) => {
+      piece.position.addScaledVector(pieces[index].direction, delta * 2.2)
+      piece.rotation.x += delta * 5
+      piece.rotation.z += delta * 3
+    })
+  })
+
+  return (
+    <group ref={group} position={position}>
+      {pieces.map((piece) => (
+        <mesh key={piece.id} position={[0, 0, 0]}>
+          <boxGeometry args={[.09, .09, .09]} />
+          <meshStandardMaterial color="#f28c28" roughness={.45} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
+function TuneGame({ onClose }) {
+  const [score, setScore] = useState(0)
+  const [destroyed, setDestroyed] = useState([])
+  const [bursts, setBursts] = useState([])
+  const targets = [
+    { modelIndex: 1, position: [-2.7, -.1, 0], rotation: [.1, .35, 0] },
+    { modelIndex: 3, position: [-1.35, .05, .2], rotation: [.1, -.25, 0] },
+    { modelIndex: 7, position: [0, -.05, 0], rotation: [.1, .15, 0] },
+    { modelIndex: 9, position: [1.35, -.05, .15], rotation: [.1, -.15, 0] },
+    { modelIndex: 11, position: [2.7, -.05, 0], rotation: [.1, .25, 0] },
+  ]
+
+  const smash = (targetIndex, position) => {
+    if (destroyed.includes(targetIndex)) return
+    setDestroyed((current) => [...current, targetIndex])
+    setBursts((current) => [...current, { id: `${targetIndex}-${Date.now()}`, position }])
+    setScore((current) => current + 1)
+  }
+
+  const reset = () => {
+    setDestroyed([])
+    setBursts([])
+    setScore(0)
+  }
+
+  return (
+    <section className="tune-game" aria-label="Geotune easter egg game">
+      <div className="tune-game-header">
+        <div>
+          <span className="modal-kicker">HIDDEN CALIBRATION</span>
+          <h3>Tune the prototype</h3>
+        </div>
+        <button type="button" className="simple-close" onClick={onClose} aria-label="Close game">×</button>
+      </div>
+      <p>Smash the existing GeoTune prototypes to clear the calibration bench.</p>
+      <div className="tune-game-arena">
+        <Canvas camera={{ position: [0, 1.2, 7.8], fov: 42 }}>
+          <color attach="background" args={['#07131d']} />
+          <ambientLight intensity={1.8} />
+          <directionalLight position={[4, 6, 5]} intensity={3} />
+          {targets.map((target, targetIndex) => !destroyed.includes(targetIndex) && (
+            <group
+              key={targetIndex}
+              position={target.position}
+              rotation={target.rotation}
+              onClick={(event) => {
+                event.stopPropagation()
+                smash(targetIndex, target.position)
+              }}
+            >
+              <PersonalModel modelIndex={target.modelIndex} scale={1.65} showMaterials />
+            </group>
+          ))}
+          {bursts.map((burst) => <SmashBurst key={burst.id} position={burst.position} />)}
+          <mesh position={[0, -1.35, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[12, 5]} />
+            <meshStandardMaterial color="#0b1b28" roughness={.8} />
+          </mesh>
+        </Canvas>
+        {score === targets.length && (
+          <div className="tune-game-result">
+            <strong>BENCH CLEARED</strong>
+            <span>All prototypes smashed. Nicely done.</span>
+          </div>
+        )}
+      </div>
+      <div className="tune-game-footer">
+        <span>Prototypes: {score} / {targets.length}</span>
+        {score === targets.length && <button type="button" onClick={reset}>Smash again</button>}
+      </div>
+    </section>
+  )
+}
+
+function SubmissionSuccess({ onHome, name }) {
+  const [typedLength, setTypedLength] = useState(0)
+  const successMessage = getSuccessMessage(name)
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setTypedLength(successMessage.length)
+      return undefined
+    }
+
+    const startedAt = performance.now()
+    const duration = 5000 / 1.5
+    let frame
+    const tick = (now) => {
+      const progress = Math.min(1, (now - startedAt) / duration)
+      setTypedLength(Math.floor(successMessage.length * progress))
+      if (progress < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [successMessage])
+
+  const typedDone = typedLength >= successMessage.length
+
+  return (
+    <main className="submission-success">
+      <div className="submission-success-content">
+        <span className="modal-kicker">REQUEST RECEIVED</span>
+        <p className="submission-success-message" aria-live="polite">
+          {successMessage.slice(0, typedLength)}
+          {!typedDone && <span className="submission-success-cursor" aria-hidden="true" />}
+        </p>
+        <div className={`submission-success-actions${typedDone ? ' is-visible' : ''}`} aria-hidden={!typedDone}>
+          <button type="button" onClick={onHome}>Back to homepage</button>
+        </div>
+      </div>
+    </main>
   )
 }
 
@@ -1251,7 +1454,8 @@ function App() {
   const hashPreview = PERSONAL_MODEL_IDS.includes(previewHash) ? previewHash : null
   const [modalPrimitive, setModalPrimitive] = useState(hashPreview)
   const [hasShownRotationHint, setHasShownRotationHint] = useState(false)
-  const [mode, setMode] = useState('home')
+  const [mode, setMode] = useState(() => new URLSearchParams(window.location.search).has('submitted') ? 'success' : 'home')
+  const [successName, setSuccessName] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settings, setSettings] = useState(() => {
     try {
@@ -1286,7 +1490,7 @@ function App() {
 
   return (
     <div className="app-shell">
-      <main className={`homepage${mode === 'configurator' ? ' homepage-hidden' : ''}`} aria-hidden={mode === 'configurator'}>
+      <main className={`homepage${mode === 'configurator' || mode === 'success' ? ' homepage-hidden' : ''}`} aria-hidden={mode === 'configurator' || mode === 'success'}>
         <HomepageScene settings={settings} onOpen={(type) => {
           window.history.replaceState(null, '', `#preview-${type}`)
           setModalPrimitive(type)
@@ -1307,10 +1511,24 @@ function App() {
         )}
       </main>
 
-      <PrintRequestPanel isOpen={mode === 'print'} onClose={() => setMode('home')} />
+      <PrintRequestPanel
+        isOpen={mode === 'print'}
+        onClose={() => setMode('home')}
+        onSubmitted={(name) => {
+          setSuccessName(name)
+          window.history.replaceState(null, '', `${window.location.pathname}?submitted=1`)
+          setMode('success')
+        }}
+      />
       {mode === 'projects' && <FinishedProjectsPanel onClose={() => setMode('home')} />}
       {mode === 'contact' && <SimplePanel onClose={() => setMode('home')} />}
       {mode === 'configurator' && <Configurator onClose={() => setMode('home')} />}
+      {mode === 'success' && (
+        <SubmissionSuccess name={successName} onHome={() => {
+          window.history.replaceState(null, '', window.location.pathname)
+          setMode('home')
+        }} />
+      )}
       <button
         type="button"
         className="settings-gear"

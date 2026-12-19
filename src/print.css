@@ -293,6 +293,9 @@
 }
 
 .print-submit {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   min-height: 48px;
   display: flex;
   align-items: center;
@@ -304,10 +307,274 @@
   background: var(--accent, #f28c28);
   color: #07131d;
   font-weight: 600;
+  cursor: pointer;
 }
 
-.print-submit span {
+.print-submit-indicator {
   font-size: 20px;
+}
+
+.print-submit:disabled {
+  cursor: wait;
+  opacity: 1;
+}
+
+.print-submit.is-sending {
+  background: #f7a24b;
+  color: #07131d;
+  animation: print-submit-pulse 1.25s ease-in-out infinite;
+  box-shadow:
+    0 0 0 1px rgba(247, 162, 75, .9),
+    0 0 28px rgba(242, 140, 40, .55);
+}
+
+.print-submit.is-sending::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.48) 48%, transparent 62%);
+  transform: translateX(-100%);
+  animation: print-submit-sheen 1.35s linear infinite;
+}
+
+.print-submit-label,
+.print-submit-indicator {
+  position: relative;
+  z-index: 1;
+}
+
+.print-submit-spinner {
+  display: block;
+  width: 19px;
+  height: 19px;
+  border: 2px solid rgba(7, 19, 29, .28);
+  border-top-color: #07131d;
+  border-radius: 50%;
+  animation: print-submit-spin .75s linear infinite;
+}
+
+.print-submit-status {
+  margin: -6px 0 0;
+  color: #d9b78f;
+  font-size: 12px;
+  line-height: 1.45;
+  animation: print-submit-status-in .25s ease-out;
+}
+
+@keyframes print-submit-pulse {
+  50% {
+    background: #ffc07d;
+    box-shadow:
+      0 0 0 3px rgba(247, 162, 75, .24),
+      0 0 38px rgba(242, 140, 40, .72);
+  }
+}
+
+@keyframes print-submit-sheen {
+  to { transform: translateX(100%); }
+}
+
+@keyframes print-submit-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes print-submit-status-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .print-submit.is-sending,
+  .print-submit.is-sending::before,
+  .print-submit-spinner {
+    animation: none;
+  }
+}
+
+.submission-success {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 72% 30%, rgba(242, 140, 40, .12), transparent 28%),
+    #07131d;
+}
+
+.submission-success::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: .12;
+  background-image:
+    linear-gradient(rgba(255,255,255,.12) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.12) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(circle, black 20%, transparent 72%);
+}
+
+.submission-success-content {
+  position: relative;
+  width: min(880px, 100%);
+}
+
+.submission-success-message {
+  min-height: 2.3em;
+  margin: 22px 0 34px;
+  color: #edf0e9;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(38px, 7vw, 82px);
+  font-weight: 400;
+  line-height: .98;
+  letter-spacing: -.045em;
+  white-space: pre-wrap;
+}
+
+.submission-success-cursor {
+  display: inline-block;
+  width: 3px;
+  height: .82em;
+  margin-left: 8px;
+  vertical-align: -.08em;
+  background: var(--accent, #f28c28);
+  animation: success-cursor .7s steps(1) infinite;
+}
+
+@keyframes success-cursor {
+  50% { opacity: 0; }
+}
+
+.submission-success-actions {
+  display: flex;
+  gap: 12px;
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  transition: opacity .5s ease, transform .5s ease;
+}
+
+.submission-success-actions.is-visible {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.submission-success-actions button,
+.tune-game-footer button {
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1px solid rgba(238, 242, 233, .28);
+  border-radius: 3px;
+  background: transparent;
+  color: #edf0e9;
+  cursor: pointer;
+}
+
+.submission-success-actions button:first-child {
+  border-color: var(--accent, #f28c28);
+  background: var(--accent, #f28c28);
+  color: #07131d;
+}
+
+.tune-game-overlay {
+  position: fixed;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(3, 9, 14, .92);
+  backdrop-filter: blur(16px);
+}
+
+.tune-game {
+  width: min(780px, 100%);
+}
+
+.tune-game-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.tune-game h3 {
+  margin: 8px 0 0;
+  color: #edf0e9;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(32px, 5vw, 52px);
+}
+
+.tune-game > p {
+  color: #aebfc6;
+  font-size: 13px;
+}
+
+.tune-game-arena {
+  position: relative;
+  height: min(52vh, 430px);
+  margin: 18px 0 12px;
+  overflow: hidden;
+  border: 1px solid rgba(238, 242, 233, .18);
+  background:
+    linear-gradient(rgba(238,242,233,.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(238,242,233,.07) 1px, transparent 1px),
+    #0b1b28;
+  background-size: 32px 32px;
+}
+
+.tune-game-arena canvas {
+  width: 100% !important;
+  height: 100% !important;
+  cursor: crosshair;
+}
+
+.tune-game-target {
+  position: absolute;
+  width: 38px;
+  height: 38px;
+  border: 7px solid #07131d;
+  border-radius: 50%;
+  background: var(--accent, #f28c28);
+  box-shadow: 0 0 0 1px var(--accent, #f28c28), 0 0 28px rgba(242, 140, 40, .5);
+  transform: translate(-50%, -50%);
+  cursor: crosshair;
+}
+
+.tune-game-result {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.tune-game-result strong {
+  color: var(--accent, #f28c28);
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(26px, 5vw, 48px);
+}
+
+.tune-game-result span,
+.tune-game-footer {
+  color: #bdcbd1;
+  font-size: 12px;
+}
+
+.tune-game-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+}
+
+.app-shell:has(.submission-success) .settings-gear {
+  display: none;
 }
 
 @media (max-width: 720px) {
@@ -338,5 +605,22 @@
 
   .print-process li::before {
     grid-row: span 2;
+  }
+
+  .submission-success {
+    align-items: start;
+    padding: 72px 22px 32px;
+  }
+
+  .submission-success-message {
+    margin-top: 18px;
+  }
+
+  .submission-success-actions {
+    flex-direction: column;
+  }
+
+  .submission-success-actions button {
+    width: 100%;
   }
 }
