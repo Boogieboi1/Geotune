@@ -21,12 +21,6 @@ import Experience from './Experience.jsx'
 
 const PERSONAL_MODELS = [
   {
-    id: 'aquarium',
-    title: 'Bubbly aquarium ornament',
-    url: '/models/aquarium_ornament.glb',
-    text: 'An aquarium ornament inspired by bubbles and Mario.',
-  },
-  {
     id: 'bamix',
     title: 'Bamix Holder',
     url: '/models/Bamix_Holder.glb',
@@ -240,27 +234,22 @@ function PersonalModel({ hovered = false, showMaterials = false, modelRef, scale
     loadModel(url, gl).then((gltf) => {
       if (!disposed) setLoadedScene(gltf.scene)
     }).catch((error) => {
-      if (!disposed) console.error(`Failed to load 3D model from ${url}.`, error)
+      if (!disposed) {
+        console.error(`Failed to load 3D model from ${url}.`, error)
+        onLoaded?.()
+      }
     })
     return () => { disposed = true }
-  }, [modelIndex, gl])
+  }, [modelIndex, gl, onLoaded])
 
   const model = useMemo(() => {
     if (!loadedScene) return null
     const clone = loadedScene.clone(true)
     clone.updateMatrixWorld(true)
 
-    const excludedHelperNames = /plane|ground|grid|floor|helper|background/i
-    clone.traverse((child) => {
-      if ((child.isMesh || child.isGroup) && excludedHelperNames.test(child.name || '')) {
-        child.visible = false
-      }
-    })
-
     const visibleBounds = new THREE.Box3()
     clone.traverse((child) => {
       if (!child.isMesh || !child.visible) return
-      const worldMatrix = child.matrixWorld.clone()
       const childBounds = new THREE.Box3().setFromObject(child, true)
       if (!childBounds.isEmpty()) visibleBounds.union(childBounds)
     })
@@ -322,7 +311,7 @@ function PersonalModel({ hovered = false, showMaterials = false, modelRef, scale
   return <primitive ref={modelRef} object={model} />
 }
 
-function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
+function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnViewer = false }) {
   const mesh = useRef()
   const isPersonalModel = PERSONAL_MODEL_IDS.includes(type)
   const [modelReady, setModelReady] = useState(!isPersonalModel)
@@ -336,12 +325,14 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
   const dragVelocity = useRef({ x: 0, y: 0 })
   const previousPosition = useRef(new THREE.Vector3())
   const velocity = useRef({ x: 0, y: 0 })
+  const spawnAge = useRef(0)
   const { camera, raycaster, pointer } = useThree()
   const dragPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 0, 1), -initial.z), [initial.z])
   const dragPoint = useMemo(() => new THREE.Vector3(), [])
 
   useFrame((state, delta) => {
     if (!mesh.current || !modelReady) return
+    spawnAge.current += delta
 
     const targetScale = hovered || dragging.current ? settings.modelScale * 1.12 : settings.modelScale
     hoverScale.current = THREE.MathUtils.lerp(
@@ -363,6 +354,9 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
       }
     } else if (!settings.paused) {
       mesh.current.position.y -= delta * (initial.speed * 0.45 * settings.fallSpeed * (settings.reduceMotion ? 0.35 : 1))
+      if (fallOnViewer) {
+        mesh.current.position.z += delta * (0.34 + initial.speed * 0.22)
+      }
       mesh.current.position.x += Math.sin(state.clock.elapsedTime * initial.drift * settings.driftSpeed + initial.phase) * delta * (0.018 * settings.driftSpeed)
       mesh.current.position.x += velocity.current.x * delta
       mesh.current.position.y += velocity.current.y * delta
@@ -392,9 +386,32 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
       } else {
         mesh.current.position.y = TOP_SPAWN_Y + (Math.random() - 0.5) * 0.16
         mesh.current.position.x = (Math.random() - 0.5) * 12
+        if (fallOnViewer) mesh.current.position.z = -8 + (Math.random() - 0.5) * 2
+        spawnAge.current = 0
         velocity.current.x = 0
         velocity.current.y = 0
       }
+    }
+
+    if (fallOnViewer && mesh.current.position.z > 7.8) {
+      mesh.current.position.z = -8 + (Math.random() - 0.5) * 2
+      mesh.current.position.y = TOP_SPAWN_Y + (Math.random() - 0.5) * 0.16
+      mesh.current.position.x = (Math.random() - 0.5) * 12
+      spawnAge.current = 0
+    }
+
+    if (fallOnViewer) {
+      const opacity = THREE.MathUtils.smoothstep(spawnAge.current, 0, 1.15)
+      mesh.current.traverse((child) => {
+        if (!child.isMesh) return
+        const materials = Array.isArray(child.material) ? child.material : [child.material]
+        materials.forEach((material) => {
+          material.transparent = true
+          material.depthWrite = true
+          material.opacity = opacity
+          material.needsUpdate = true
+        })
+      })
     }
 
     const upperLimit = TOP_SPAWN_Y
@@ -454,10 +471,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
   const geometry = isPersonalModel
     ? (
         <Suspense fallback={
-          <mesh>
-            <boxGeometry args={[0.35, 0.35, 0.35]} />
-            <meshStandardMaterial color="#dfe3dd" emissive="#232820" />
-          </mesh>
+          null
         }>
           <PersonalModel
             hovered={hovered || dragging.current}
@@ -540,7 +554,12 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
       {isPersonalModel && (
         <mesh>
           <boxGeometry args={[0.78, 0.78, 0.78]} />
-          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          <meshBasicMaterial
+            transparent
+            opacity={0}
+            depthWrite={false}
+            colorWrite={false}
+          />
         </mesh>
       )}
       {!isPersonalModel && <meshStandardMaterial
@@ -554,7 +573,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings }) {
   )
 }
 
-function FallingPrimitives({ onOpen, settings }) {
+function FallingPrimitives({ onOpen, settings, fallOnViewer = false }) {
   const registry = useRef([])
   const allFlakes = useRef([])
   if (allFlakes.current.length === 0 && settings.rainCount > 0) {
@@ -573,7 +592,7 @@ function FallingPrimitives({ onOpen, settings }) {
   return (
     <>
       {flakes.map((flake, index) => (
-        <PrimitiveFlake key={index} id={index} type={flake.type} initial={flake} onOpen={onOpen} registry={registry} settings={settings} />
+        <PrimitiveFlake key={index} id={index} type={flake.type} initial={flake} onOpen={onOpen} registry={registry} settings={settings} fallOnViewer={fallOnViewer} />
       ))}
     </>
   )
@@ -1328,6 +1347,47 @@ function SubmissionSuccess({ onHome, name }) {
   )
 }
 
+function FallingModel({ modelIndex, position, delay = 0, scale = 1 }) {
+  const group = useRef()
+  const model = useRef()
+  const elapsed = useRef(-delay)
+
+  useFrame((_, delta) => {
+    elapsed.current += delta
+    const progress = THREE.MathUtils.clamp(elapsed.current / 1.85, 0, 1)
+    const eased = 1 - Math.pow(1 - progress, 3)
+    if (!group.current) return
+
+    group.current.position.set(
+      position[0],
+      THREE.MathUtils.lerp(position[1], position[1] < 0 ? position[1] : -2.3, eased),
+      THREE.MathUtils.lerp(position[2] - 3.2, position[2] + 2.2, eased),
+    )
+    group.current.rotation.x = THREE.MathUtils.lerp(-Math.PI / 2, 0, eased)
+    group.current.rotation.z = THREE.MathUtils.lerp((modelIndex % 2 ? -.18 : .18), 0, eased)
+
+    if (model.current) {
+      const opacity = THREE.MathUtils.smoothstep(progress, 0, .55)
+      model.current.traverse((child) => {
+        if (!child.isMesh) return
+        const materials = Array.isArray(child.material) ? child.material : [child.material]
+        materials.forEach((material) => {
+          material.transparent = true
+          material.depthWrite = opacity > .35
+          material.opacity = opacity
+          material.needsUpdate = true
+        })
+      })
+    }
+  })
+
+  return (
+    <group ref={group}>
+      <PersonalModel modelIndex={modelIndex} modelRef={model} scale={scale} showMaterials />
+    </group>
+  )
+}
+
 function SimplePanel({ onClose }) {
   useEscapeKey(onClose)
 
@@ -1524,10 +1584,13 @@ function App() {
       {mode === 'contact' && <SimplePanel onClose={() => setMode('home')} />}
       {mode === 'configurator' && <Configurator onClose={() => setMode('home')} />}
       {mode === 'success' && (
-        <SubmissionSuccess name={successName} onHome={() => {
-          window.history.replaceState(null, '', window.location.pathname)
-          setMode('home')
-        }} />
+        <SubmissionSuccess
+          name={successName}
+          onHome={() => {
+            window.history.replaceState(null, '', window.location.pathname)
+            setMode('home')
+          }}
+        />
       )}
       <button
         type="button"
