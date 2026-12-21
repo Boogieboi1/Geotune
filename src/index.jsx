@@ -117,10 +117,10 @@ const PERSONAL_MODELS = [
     text: 'A squash racket used as part of a trophy.',
   },
   {
-    id: 'phone-charger',
-    title: 'Phone induction charger',
-    url: '/models/telefoon inductielader.glb',
-    text: 'A phone induction charger enclosure.',
+    id: 'Shark Coffee table',
+    title: 'Shark Coffee table',
+    url: '/models/Shark Coffee table.glb',
+    text: 'A Design of a coffee table in the shape of the jaws of a shark',
   },
 ]
 
