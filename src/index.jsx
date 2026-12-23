@@ -995,7 +995,7 @@ function PrintRequestPanel({ isOpen, onClose, onSubmitted }) {
     const timeout = window.setTimeout(() => controller.abort(), 60000)
 
     try {
-      const response = await fetch('https://formsubmit.co/ajax/baz_graham@live.nl', {
+      const response = await fetch('https://formsubmit.co/ajax/geotune.nl@gmail.com', {
         method: 'POST',
         headers: { Accept: 'application/json' },
         body: new FormData(form),
@@ -1047,7 +1047,7 @@ function PrintRequestPanel({ isOpen, onClose, onSubmitted }) {
 
         <form
           className="print-form"
-          action="https://formsubmit.co/baz_graham@live.nl"
+          action="https://formsubmit.co/geotune.nl@gmail.com"
           method="POST"
           encType="multipart/form-data"
           onSubmit={handleSubmit}
