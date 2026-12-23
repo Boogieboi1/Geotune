@@ -1403,6 +1403,7 @@ function SimplePanel({ onClose }) {
         <p>One of the things I enjoy most is hearing other people's ideas. They often make me look at things differently, question what I thought I knew or explore directions I hadn't considered before.</p>
         <p>That's what keeps things interesting for me.</p>
         <p>You can also find me on <a href="https://makerworld.com/en/@GeoTune/upload" target="_blank" rel="noopener noreferrer">MakerWorld</a>.</p>
+        <p>Or send an email to <a href="mailto:geotune.nl@gmail.com">geotune.nl@gmail.com</a>.</p>
         <p>And just so you know: Dutch is perfectly fine too! Feel free to get in touch in either English or Dutch.</p>
       </section>
     </div>
