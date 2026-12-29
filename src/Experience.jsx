@@ -6,7 +6,7 @@ import Plate from './Extrusions/Plate'
 import { useRef, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js'
-import Template from './Extrusions/Template'
+import ParametricClamp from './Extrusions/ParametricClamp'
 import CabinetHandle from './Extrusions/CabinetHandle'
 import Test from './Extrusions/Test'
 import LogoGeotune from './Extrusions/LogoGeotune'
@@ -21,6 +21,7 @@ function BetaTools({ setProfile, exportToSTL }) {
         'Square tube section': 'box',
         'Simple handle': 'cabinethandle',
         Plate: 'plate',
+        'Parametric Clamp': 'parametricclamp',
       },
       onChange: (value) => {
         setProfile(value)
@@ -110,8 +111,8 @@ export default function Experience({ betaEnabled }) {
         <CabinetHandle key={profile} exportRef={activeRef} material={material} />
       )}
 
-      {profile === 'template' && (
-        <Template key={profile} exportRef={activeRef} material={material} />
+      {profile === 'parametricclamp' && (
+        <ParametricClamp  key={profile} exportRef={activeRef} material={material} />
       )}
 
       {profile === 'test' && (
