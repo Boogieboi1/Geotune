@@ -21,9 +21,34 @@ button {
   inset: 0;
 }
 
+.app-shell {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--scene, #07131d);
+}
+
+.homepage > div:first-child {
+  left: -100vw;
+  width: 300vw !important;
+}
+
 .homepage-hidden {
   visibility: hidden;
   pointer-events: none;
+}
+
+.homepage.sandbox-active {
+  will-change: transform;
+}
+
+.homepage.sandbox-active .grain {
+  display: none;
+}
+
+.homepage.sandbox-active canvas,
+.homepage.sandbox-active .main-menu {
+  pointer-events: none !important;
 }
 
 .homepage canvas,
@@ -62,12 +87,40 @@ button {
   pointer-events: none;
 }
 .brand-lockup img { display: block; width: 100%; height: auto; }
+.brand-home-button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+}
+.brand-home-button:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--accent, #f28c28);
+  outline-offset: 6px;
+}
+.sandbox-logo-dissolving .brand-home-button {
+  opacity: 0;
+  transform: scale(.96);
+  pointer-events: none;
+  transition: opacity 500ms steps(5, end), transform 500ms steps(5, end);
+}
+.sandbox-logo-broken .brand-lockup {
+  visibility: hidden;
+}
+
+.homepage.sandbox-active.sandbox-rebuilding .brand-lockup:not([data-sandbox-restored="true"]),
+.homepage.sandbox-active.sandbox-rebuilding .main-menu button:not([data-sandbox-restored="true"]) > .sandbox-menu-label,
+.homepage.sandbox-active .main-menu button[data-sandbox-broken="true"] > .sandbox-menu-label {
+  visibility: hidden;
+}
 
 .main-menu {
   position: absolute;
   z-index: 12;
   left: 50%;
-  bottom: calc(50% - 72px);
+  bottom: calc(50% - 121px);
   width: min(260px, 72vw);
   transform: translateX(-50%);
   display: grid;
@@ -305,7 +358,7 @@ button {
 
 @media (max-width: 720px) {
   .brand-lockup { bottom: calc(50% + 142px); width: min(210px,58vw); }
-  .main-menu { bottom: calc(50% - 66px); }
+  .main-menu { bottom: calc(50% - 115px); }
   .contact-panel {
     width: calc(100vw - 24px);
     max-height: calc(100vh - 24px);
@@ -327,3 +380,4 @@ button {
   }
   .modal-copy p { margin-bottom: 16px; }
 }
+

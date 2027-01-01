@@ -71,6 +71,31 @@ export default {
     {
         outDir: '../dist', // Output in the dist/ folder
         emptyOutDir: true, // Empty the folder first
-        sourcemap: true // Add sourcemap
+        sourcemap: true, // Add sourcemap
+        chunkSizeWarningLimit: 750, // Three.js core is a single 691 KB minified module.
+        rollupOptions:
+        {
+            output:
+            {
+                manualChunks(id)
+                {
+                    const moduleId = id.replaceAll('\\', '/')
+                    if (moduleId.includes('/node_modules/three/examples/'))
+                        return 'three-addons'
+                    if (moduleId.includes('/node_modules/three/build/'))
+                        return 'three-core'
+                    if (moduleId.includes('/node_modules/three-stdlib/'))
+                        return 'three-stdlib'
+                    if (moduleId.includes('/node_modules/@react-three/'))
+                        return 'react-three'
+                    if (
+                        moduleId.includes('/node_modules/react/')
+                        || moduleId.includes('/node_modules/react-dom/')
+                        || moduleId.includes('/node_modules/scheduler/')
+                    )
+                        return 'react-vendor'
+                },
+            },
+        },
     },
 }

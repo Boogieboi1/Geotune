@@ -7,17 +7,32 @@ import './settings.css'
 import ReactDOM from 'react-dom/client'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { GizmoHelper, GizmoViewport, OrbitControls } from '@react-three/drei'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Leva } from 'leva'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
-import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js'
-import Experience from './Experience.jsx'
+import { configureModelLoader } from './model-loaders.js'
+import { SANDBOX_WORLD_WIDTH_MULTIPLIER } from './sandbox-world.js'
+import { getSandboxFlakeHorizontalLimit, getSandboxTargetScreenX } from './sandbox-target-position.js'
+import { getSandboxFlakeRenderScale } from './sandbox-flake-scale.js'
+
+let sandboxGameModule
+function loadSandboxGame() {
+  if (!sandboxGameModule) sandboxGameModule = import('./SandboxGame.jsx')
+  return sandboxGameModule
+}
+
+function preloadSandboxGame() {
+  void loadSandboxGame().catch((error) => {
+    console.error('Failed to preload Sandbox', error)
+  })
+}
+
+const SandboxGame = lazy(loadSandboxGame)
+const Experience = lazy(() => import('./Experience.jsx'))
+const Leva = lazy(() => import('leva').then((module) => ({ default: module.Leva })))
 
 const PERSONAL_MODELS = [
   {
@@ -162,6 +177,16 @@ function createFlake(index, count, initial = false) {
   }
 }
 
+function randomFlakeX(camera, z, width, height, worldWidthMultiplier) {
+  if (worldWidthMultiplier === 1) return (Math.random() - 0.5) * 12
+  return (Math.random() * 2 - 1) * getSandboxFlakeHorizontalLimit(
+    camera.fov,
+    camera.position.z - z,
+    width,
+    height,
+  )
+}
+
 const PRIMITIVES = {
   sphere: {
     title: 'Sphere',
@@ -182,23 +207,12 @@ const PRIMITIVES = {
   ...Object.fromEntries(PERSONAL_MODELS.map(({ id, title, text }) => [id, { title, text }])),
 }
 
-const dracoLoader = new DRACOLoader()
-dracoLoader.setDecoderPath('/draco/')
-const ktx2Loader = new KTX2Loader()
-ktx2Loader.setTranscoderPath('/basis/')
 const gltfLoader = new GLTFLoader()
-gltfLoader.setDRACOLoader(dracoLoader)
-gltfLoader.setKTX2Loader(ktx2Loader)
-gltfLoader.setMeshoptDecoder(MeshoptDecoder)
 const modelLoadCache = new Map()
 const loadedModelCache = new Map()
-let ktx2SupportDetected = false
 
 function loadModel(url, renderer) {
-  if (!ktx2SupportDetected) {
-    ktx2Loader.detectSupport(renderer)
-    ktx2SupportDetected = true
-  }
+  configureModelLoader(gltfLoader, renderer)
 
   let load = modelLoadCache.get(url)
   if (!load) {
@@ -311,8 +325,14 @@ function PersonalModel({ hovered = false, showMaterials = false, modelRef, scale
   return <primitive ref={modelRef} object={model} />
 }
 
-function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnViewer = false }) {
+function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnViewer = false, worldWidthMultiplier = 1, sandboxTargetsRef, sandboxCameraXRef, sandboxWaveActiveRef }) {
   const mesh = useRef()
+  const destroyed = useRef(false)
+  const destroyedAt = useRef(0)
+  const worldPosition = useRef(new THREE.Vector3())
+  const projectedPosition = useRef(new THREE.Vector3())
+  const projectedEdge = useRef(new THREE.Vector3())
+  const screenPosition = useRef({ x: 0, y: 0, radius: 0 })
   const isPersonalModel = PERSONAL_MODEL_IDS.includes(type)
   const [modelReady, setModelReady] = useState(!isPersonalModel)
   const markModelReady = useCallback(() => setModelReady(true), [])
@@ -330,11 +350,40 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnV
   const dragPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 0, 1), -initial.z), [initial.z])
   const dragPoint = useMemo(() => new THREE.Vector3(), [])
 
+  useEffect(() => {
+    if (!sandboxTargetsRef) return
+    if (hoverTimer.current) clearTimeout(hoverTimer.current)
+    setHovered(false)
+    document.body.style.cursor = 'default'
+  }, [sandboxTargetsRef])
+
   useFrame((state, delta) => {
     if (!mesh.current || !modelReady) return
+    if (sandboxWaveActiveRef?.current) {
+      sandboxTargetsRef?.current.delete(id)
+      return
+    }
+    if (destroyed.current) {
+      if (state.clock.elapsedTime - destroyedAt.current < 0.72) return
+      destroyed.current = false
+      mesh.current.visible = true
+      const spawnZ = fallOnViewer ? -8 + (Math.random() - 0.5) * 2 : initial.z
+      mesh.current.position.set(
+        randomFlakeX(camera, spawnZ, state.size.width, state.size.height, worldWidthMultiplier),
+        TOP_SPAWN_Y + (Math.random() - 0.5) * 0.16,
+        spawnZ,
+      )
+      mesh.current.rotation.set(initial.rx, initial.ry, initial.rz)
+      spawnAge.current = 0
+      velocity.current.x = 0
+      velocity.current.y = 0
+    }
     spawnAge.current += delta
 
-    const targetScale = hovered || dragging.current ? settings.modelScale * 1.12 : settings.modelScale
+    const targetScale = getSandboxFlakeRenderScale(settings.modelScale, {
+      inSandbox: Boolean(sandboxTargetsRef),
+      hovered: hovered || dragging.current,
+    })
     hoverScale.current = THREE.MathUtils.lerp(
       hoverScale.current,
       targetScale,
@@ -371,11 +420,19 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnV
       mesh.current.rotation.y += delta * initial.spin * 0.7 * settings.spinSpeed
     }
 
-    if (mesh.current.position.x > 6.2) {
-      mesh.current.position.x = 6.2
+    const horizontalLimit = worldWidthMultiplier > 1
+      ? getSandboxFlakeHorizontalLimit(
+        camera.fov,
+        camera.position.z - mesh.current.position.z,
+        state.size.width,
+        state.size.height,
+      )
+      : 6.2
+    if (mesh.current.position.x > horizontalLimit) {
+      mesh.current.position.x = horizontalLimit
       velocity.current.x = -Math.abs(velocity.current.x) * 0.45
-    } else if (mesh.current.position.x < -6.2) {
-      mesh.current.position.x = -6.2
+    } else if (mesh.current.position.x < -horizontalLimit) {
+      mesh.current.position.x = -horizontalLimit
       velocity.current.x = Math.abs(velocity.current.x) * 0.45
     }
 
@@ -385,8 +442,14 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnV
         velocity.current.y = Math.abs(velocity.current.y) * 0.38
       } else {
         mesh.current.position.y = TOP_SPAWN_Y + (Math.random() - 0.5) * 0.16
-        mesh.current.position.x = (Math.random() - 0.5) * 12
         if (fallOnViewer) mesh.current.position.z = -8 + (Math.random() - 0.5) * 2
+        mesh.current.position.x = randomFlakeX(
+          camera,
+          mesh.current.position.z,
+          state.size.width,
+          state.size.height,
+          worldWidthMultiplier,
+        )
         spawnAge.current = 0
         velocity.current.x = 0
         velocity.current.y = 0
@@ -396,7 +459,13 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnV
     if (fallOnViewer && mesh.current.position.z > 7.8) {
       mesh.current.position.z = -8 + (Math.random() - 0.5) * 2
       mesh.current.position.y = TOP_SPAWN_Y + (Math.random() - 0.5) * 0.16
-      mesh.current.position.x = (Math.random() - 0.5) * 12
+      mesh.current.position.x = randomFlakeX(
+        camera,
+        mesh.current.position.z,
+        state.size.width,
+        state.size.height,
+        worldWidthMultiplier,
+      )
       spawnAge.current = 0
     }
 
@@ -466,7 +535,59 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnV
         }
       }
     }
+
+    if (sandboxTargetsRef) {
+      mesh.current.getWorldPosition(worldPosition.current)
+      projectedPosition.current.copy(worldPosition.current).project(camera)
+      const screenX = getSandboxTargetScreenX(
+        projectedPosition.current.x,
+        state.size.width,
+        0,
+        sandboxCameraXRef?.current || 0,
+      )
+      const screenY = (1 - projectedPosition.current.y) * 0.5 * state.size.height
+      projectedEdge.current.copy(worldPosition.current)
+      projectedEdge.current.x += 0.42 * hoverScale.current
+      projectedEdge.current.project(camera)
+      const radius = Math.max(
+        16,
+        Math.abs(projectedEdge.current.x - projectedPosition.current.x) * state.size.width * 0.5,
+      )
+
+      if (projectedPosition.current.z >= -1 && projectedPosition.current.z <= 1) {
+        screenPosition.current = { x: screenX, y: screenY, radius }
+        sandboxTargetsRef.current.set(id, {
+          ...screenPosition.current,
+          isGlb: isPersonalModel,
+          push: (direction, force = 5) => {
+            if (!mesh.current || destroyed.current || dragging.current) return false
+            velocity.current.x = THREE.MathUtils.clamp(
+              velocity.current.x + direction * force,
+              -9,
+              9,
+            )
+            velocity.current.y = Math.min(5, velocity.current.y + 1.2)
+            mesh.current.rotation.z += direction * 0.3
+            return true
+          },
+          hit: () => {
+            if (!mesh.current || destroyed.current) return null
+            destroyed.current = true
+            destroyedAt.current = state.clock.elapsedTime
+            mesh.current.visible = false
+            sandboxTargetsRef.current.delete(id)
+            return { ...screenPosition.current, color: settings.accentColor }
+          },
+        })
+      } else {
+        sandboxTargetsRef.current.delete(id)
+      }
+    }
   })
+
+  useEffect(() => () => {
+    sandboxTargetsRef?.current.delete(id)
+  }, [id, sandboxTargetsRef])
 
   const geometry = isPersonalModel
     ? (
@@ -508,7 +629,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnV
       visible={modelReady}
       position={[initial.x, initial.y, initial.z]}
       rotation={[initial.rx, initial.ry, initial.rz]}
-      onPointerOver={(event) => {
+      onPointerOver={sandboxTargetsRef ? undefined : (event) => {
         event.stopPropagation()
         if (hoverTimer.current) clearTimeout(hoverTimer.current)
         if (!dragging.current) {
@@ -516,7 +637,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnV
           document.body.style.cursor = 'pointer'
         }
       }}
-      onPointerOut={(event) => {
+      onPointerOut={sandboxTargetsRef ? undefined : (event) => {
         event.stopPropagation()
         if (hoverTimer.current) clearTimeout(hoverTimer.current)
         if (!dragging.current) {
@@ -524,7 +645,7 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnV
           document.body.style.cursor = 'default'
         }
       }}
-      onPointerDown={(event) => {
+      onPointerDown={sandboxTargetsRef ? undefined : (event) => {
         event.stopPropagation()
         dragging.current = true
         dragMoved.current = false
@@ -535,17 +656,17 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnV
         document.body.style.cursor = 'grabbing'
         event.target.setPointerCapture?.(event.pointerId)
       }}
-      onPointerMove={(event) => {
+      onPointerMove={sandboxTargetsRef ? undefined : (event) => {
         if (!dragging.current) return
         const distance = Math.hypot(event.clientX - dragStart.current.x, event.clientY - dragStart.current.y)
         if (distance > 5) dragMoved.current = true
       }}
-      onPointerUp={(event) => {
+      onPointerUp={sandboxTargetsRef ? undefined : (event) => {
         endDrag(event)
         if (!dragMoved.current) onOpen(type)
         event.target.releasePointerCapture?.(event.pointerId)
       }}
-      onPointerCancel={(event) => {
+      onPointerCancel={sandboxTargetsRef ? undefined : (event) => {
         endDrag(event)
         event.target.releasePointerCapture?.(event.pointerId)
       }}
@@ -573,7 +694,8 @@ function PrimitiveFlake({ type, initial, onOpen, registry, id, settings, fallOnV
   )
 }
 
-function FallingPrimitives({ onOpen, settings, fallOnViewer = false }) {
+function FallingPrimitives({ onOpen, settings, fallOnViewer = false, sandboxTargetsRef, sandboxCameraXRef, sandboxWaveActiveRef }) {
+  const worldWidthMultiplier = SANDBOX_WORLD_WIDTH_MULTIPLIER
   const registry = useRef([])
   const allFlakes = useRef([])
   if (allFlakes.current.length === 0 && settings.rainCount > 0) {
@@ -592,25 +714,32 @@ function FallingPrimitives({ onOpen, settings, fallOnViewer = false }) {
   return (
     <>
       {flakes.map((flake, index) => (
-        <PrimitiveFlake key={index} id={index} type={flake.type} initial={flake} onOpen={onOpen} registry={registry} settings={settings} fallOnViewer={fallOnViewer} />
+        <PrimitiveFlake key={index} id={index} type={flake.type} initial={flake} onOpen={onOpen} registry={registry} settings={settings} fallOnViewer={fallOnViewer} worldWidthMultiplier={worldWidthMultiplier} sandboxTargetsRef={sandboxTargetsRef} sandboxCameraXRef={sandboxCameraXRef} sandboxWaveActiveRef={sandboxWaveActiveRef} />
       ))}
     </>
   )
 }
 
-function HomepageScene({ onOpen, settings }) {
+function HomepageScene({ onOpen, settings, sandboxTargetsRef, sandboxCameraXRef, sandboxWaveActiveRef }) {
+  const sandboxActive = Boolean(sandboxTargetsRef)
   return (
     <Canvas
-      dpr={[1, 1.7]}
-      gl={{ antialias: true, alpha: false }}
+      dpr={[1, 1]}
+      gl={{ antialias: true, alpha: true }}
       camera={{ fov: 42, position: [0, 0, 8], near: 0.1, far: 40 }}
     >
-      <color attach="background" args={[settings.sceneColor]} />
-      <fog attach="fog" args={[settings.sceneColor, settings.fogNear, settings.fogFar]} />
+      {!sandboxActive && <color attach="background" args={[settings.sceneColor]} />}
+      {!sandboxActive && <fog attach="fog" args={[settings.sceneColor, settings.fogNear, settings.fogFar]} />}
       <ambientLight intensity={settings.ambientLight} />
       <directionalLight position={[4, 6, 5]} intensity={3.2} color="#78aee8" />
       <pointLight position={[-4, -1, 3]} intensity={18} distance={8} color={settings.accentColor} />
-      <FallingPrimitives onOpen={onOpen} settings={settings} />
+      <FallingPrimitives
+        onOpen={onOpen}
+        settings={settings}
+        sandboxTargetsRef={sandboxTargetsRef}
+        sandboxCameraXRef={sandboxCameraXRef}
+        sandboxWaveActiveRef={sandboxWaveActiveRef}
+      />
     </Canvas>
   )
 }
@@ -701,13 +830,15 @@ function PrimitiveModal({ type, onClose, settings, showRotationHint }) {
   )
 }
 
-function Configurator({ onClose }) {
+function Configurator({ onClose, closeLabel = '← Back to home' }) {
   useEscapeKey(onClose)
 
   return (
     <main className="configurator-shell">
-      <button className="configurator-close" type="button" onClick={onClose}>← Back to home</button>
-      <Leva hidden={false} />
+      <button className="configurator-close" type="button" onClick={onClose}>{closeLabel}</button>
+      <Suspense fallback={null}>
+        <Leva hidden={false} />
+      </Suspense>
       <Canvas
         dpr={[1, 2]}
         gl={{ antialias: true }}
@@ -1516,6 +1647,21 @@ function App() {
   const [modalPrimitive, setModalPrimitive] = useState(hashPreview)
   const [hasShownRotationHint, setHasShownRotationHint] = useState(false)
   const [mode, setMode] = useState(() => new URLSearchParams(window.location.search).has('submitted') ? 'success' : 'home')
+  const homepageRef = useRef(null)
+  const sandboxTargetsRef = useRef(new Map())
+  const sandboxCameraXRef = useRef(0)
+  const sandboxWaveActiveRef = useRef(false)
+  const returnHome = useCallback(() => {
+    sandboxCameraXRef.current = 0
+    sandboxWaveActiveRef.current = false
+    if (homepageRef.current) homepageRef.current.style.transform = ''
+    setMode('home')
+  }, [])
+  const handleHomepageOpen = useCallback((type) => {
+    if (mode === 'sandbox') return
+    window.history.replaceState(null, '', `#preview-${type}`)
+    setModalPrimitive(type)
+  }, [mode])
   const [successName, setSuccessName] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settings, setSettings] = useState(() => {
@@ -1551,27 +1697,54 @@ function App() {
 
   return (
     <div className="app-shell">
-      <main className={`homepage${mode === 'configurator' || mode === 'success' ? ' homepage-hidden' : ''}`} aria-hidden={mode === 'configurator' || mode === 'success'}>
-        <HomepageScene settings={settings} onOpen={(type) => {
-          window.history.replaceState(null, '', `#preview-${type}`)
-          setModalPrimitive(type)
-        }} />
+      <main
+        ref={homepageRef}
+        className={`homepage${mode === 'configurator' || mode === 'success' ? ' homepage-hidden' : ''}${mode === 'sandbox' ? ' sandbox-active' : ''}`}
+        aria-hidden={mode === 'configurator' || mode === 'success'}
+      >
+        <HomepageScene
+          settings={settings}
+          onOpen={handleHomepageOpen}
+          sandboxTargetsRef={mode === 'sandbox' ? sandboxTargetsRef : null}
+          sandboxCameraXRef={mode === 'sandbox' ? sandboxCameraXRef : null}
+          sandboxWaveActiveRef={mode === 'sandbox' ? sandboxWaveActiveRef : null}
+        />
         <div className="grain" />
-        {mode === 'home' && (
+        {(mode === 'home' || mode === 'sandbox') && (
           <>
             <header className="brand-lockup">
-              <img src="/LogoM.png" alt="Geotune" />
+              <button className="brand-home-button" type="button" onClick={returnHome} aria-label="Return to homepage">
+                <img src="/LogoM.png" alt="Geotune" />
+              </button>
             </header>
-            <nav className="main-menu" aria-label="Main menu">
-              <button type="button" onClick={() => setMode('print')}>3D print service</button>
-              <button type="button" onClick={() => setMode('projects')}>Finished Projects</button>
-              <button type="button" onClick={() => setMode('configurator')}>3D configurator (Beta)</button>
-              <button type="button" onClick={() => setMode('contact')}>About me</button>
+            <nav className="main-menu" aria-label="Main menu" aria-hidden={mode === 'sandbox'} inert={mode === 'sandbox'}>
+              <button type="button" onClick={() => setMode('print')}><span className="sandbox-menu-label">3D print service</span></button>
+              <button type="button" onClick={() => setMode('projects')}><span className="sandbox-menu-label">Finished Projects</span></button>
+              <button type="button" onClick={() => setMode('configurator')}><span className="sandbox-menu-label">3D configurator (Beta)</span></button>
+              <button type="button" onClick={() => {
+                setSettingsOpen(false)
+                setMode('sandbox')
+              }} onPointerEnter={preloadSandboxGame} onFocus={preloadSandboxGame}>
+                <span className="sandbox-menu-label">Sandbox</span>
+              </button>
+              <button type="button" onClick={() => setMode('contact')}><span className="sandbox-menu-label">About me</span></button>
             </nav>
           </>
         )}
       </main>
 
+      {mode === 'sandbox' && (
+        <Suspense fallback={null}>
+          <SandboxGame
+            onExit={returnHome}
+            targetsRef={sandboxTargetsRef}
+            homepageRef={homepageRef}
+            cameraXRef={sandboxCameraXRef}
+            sandboxWaveActiveRef={sandboxWaveActiveRef}
+            sceneColor={settings.sceneColor}
+          />
+        </Suspense>
+      )}
       <PrintRequestPanel
         isOpen={mode === 'print'}
         onClose={() => setMode('home')}
@@ -1607,7 +1780,7 @@ function App() {
           onClose={() => setSettingsOpen(false)}
         />
       )}
-      {modalPrimitive && <PrimitiveModal type={modalPrimitive} settings={settings} showRotationHint={!hasShownRotationHint && !settings.reduceMotion} onClose={() => {
+      {modalPrimitive && mode !== 'sandbox' && <PrimitiveModal type={modalPrimitive} settings={settings} showRotationHint={!hasShownRotationHint && !settings.reduceMotion} onClose={() => {
         window.history.replaceState(null, '', window.location.pathname)
         setModalPrimitive(null)
       }} />}

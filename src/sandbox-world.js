@@ -1,0 +1,1 @@
+export const SANDBOX_WORLD_WIDTH_MULTIPLIER = 3
