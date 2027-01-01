@@ -1,5 +1,5 @@
 import { adjustSliding } from './level-helper';
-import type { ILogger } from './logger';
+import { logger } from './logger';
 import type { Fragment } from '../loader/fragment';
 import type { LevelDetails } from '../loader/level-details';
 
@@ -32,7 +32,9 @@ export function shouldAlignOnDiscontinuities(
 
 function adjustFragmentStart(frag: Fragment, sliding: number) {
   const start = frag.start + sliding;
+  frag.startPTS = start;
   frag.setStart(start);
+  frag.endPTS = start + frag.duration;
 }
 
 export function adjustSlidingStart(sliding: number, details: LevelDetails) {
@@ -60,23 +62,22 @@ export function adjustSlidingStart(sliding: number, details: LevelDetails) {
 export function alignStream(
   switchDetails: LevelDetails | undefined,
   details: LevelDetails,
-  logger: ILogger,
 ) {
   if (!switchDetails) {
     return;
   }
-  alignDiscontinuities(details, switchDetails, logger);
+  alignDiscontinuities(details, switchDetails);
   if (!details.alignedSliding) {
     // If the PTS wasn't figured out via discontinuity sequence that means there was no CC increase within the level.
     // Aligning via Program Date Time should therefore be reliable, since PDT should be the same within the same
     // discontinuity sequence.
-    alignMediaPlaylistByPDT(details, switchDetails, logger);
+    alignMediaPlaylistByPDT(details, switchDetails);
   }
   if (!details.alignedSliding && !details.skippedSegments) {
     // Try to align on sn so that we pick a better start fragment.
     // Do not perform this on playlists with delta updates as this is only to align levels on switch
     // and adjustSliding only adjusts fragments after skippedSegments.
-    adjustSliding(switchDetails, details, false, logger);
+    adjustSliding(switchDetails, details, false);
   }
 }
 
@@ -89,7 +90,6 @@ export function alignStream(
 export function alignDiscontinuities(
   details: LevelDetails,
   refDetails: LevelDetails | undefined,
-  logger: ILogger,
 ) {
   if (!shouldAlignOnDiscontinuities(refDetails, details)) {
     return;
@@ -100,10 +100,8 @@ export function alignDiscontinuities(
   if (!refFrag || !frag) {
     return;
   }
+  logger.log(`Aligning playlist at start of dicontinuity sequence ${targetCC}`);
   const delta = refFrag.start - frag.start;
-  logger.log(
-    `Aligning playlists using dicontinuity sequence ${targetCC} (diff: ${delta})`,
-  );
   adjustSlidingStart(delta, details);
 }
 
@@ -123,7 +121,6 @@ export function alignDiscontinuities(
 export function alignMediaPlaylistByPDT(
   details: LevelDetails,
   refDetails: LevelDetails,
-  logger: ILogger,
 ) {
   if (!details.hasProgramDateTime || !refDetails.hasProgramDateTime) {
     return;
@@ -146,9 +143,7 @@ export function alignMediaPlaylistByPDT(
     frag = findFirstFragWithCC(fragments, targetCC);
   }
   if (!refFrag || !frag) {
-    refFrag =
-      refFragments[Math.floor(refFragments.length / 2)] ||
-      refFragments.filter((f) => !!f)[0];
+    refFrag = refFragments[Math.floor(refFragments.length / 2)];
     frag =
       findFirstFragWithCC(fragments, refFrag.cc) ||
       fragments[Math.floor(fragments.length / 2)];
@@ -159,16 +154,6 @@ export function alignMediaPlaylistByPDT(
     return;
   }
 
-  const dateDifference = (targetPDT - refPDT) / 1000;
-  if (Math.abs(dateDifference) > Math.max(60, details.totalduration)) {
-    // Do not align on PDT if ranges differ significantly
-    logger.log(
-      `Cannot align playlists using PDT without overlap (${Math.abs(dateDifference)} > ${details.totalduration})`,
-    );
-    return;
-  }
-
-  const delta = dateDifference - (frag.start - refFrag.start);
-  logger.log(`Aligning playlists using PDT (diff: ${delta})`);
+  const delta = (targetPDT - refPDT) / 1000 - (frag.start - refFrag.start);
   adjustSlidingStart(delta, details);
 }

@@ -3629,6 +3629,7 @@ function SandboxGame({ onExit, targetsRef, homepageRef, cameraXRef, sandboxWaveA
       inventory: { filament: 0, energy: 0, blueprints: 0, shields: 0 },
       keys: new Set(),
       jumpRequested: false,
+      jumpsUsed: 0,
       pointer: { x: window.innerWidth * 0.72, y: window.innerHeight * 0.43 },
       pointerDown: false,
       fireCooldown: 0,
@@ -4068,9 +4069,16 @@ function SandboxGame({ onExit, targetsRef, homepageRef, cameraXRef, sandboxWaveA
         }
       }
 
-      if (game.jumpRequested && game.player.grounded) {
-        game.player.velocityY = -650
-        game.player.grounded = false
+      if (game.player.grounded) game.jumpsUsed = 0
+      if (game.jumpRequested) {
+        if (game.player.grounded) {
+          game.player.velocityY = -650
+          game.player.grounded = false
+          game.jumpsUsed = 1
+        } else if (game.jumpsUsed === 1) {
+          game.player.velocityY = -650
+          game.jumpsUsed = 2
+        }
       }
       game.jumpRequested = false
       if (!game.player.grounded) {
@@ -4631,7 +4639,7 @@ function SandboxGame({ onExit, targetsRef, homepageRef, cameraXRef, sandboxWaveA
 
       {!galleryOpen && !squashRoomOpen && <div className="sandbox-controls-hint" aria-label="Game controls">
         <span><kbd>←</kbd><kbd>→</kbd> move</span>
-        <span><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>SPACE</kbd> {hud.jetpackOwned ? 'jump · hold to boost' : 'jump'}</span>
+        <span><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>SPACE</kbd> {hud.jetpackOwned ? 'jump · double jump · hold to boost' : 'jump · double jump'}</span>
         <span>jump into models to shove</span>
         <span><kbd>MOUSE</kbd> {hud.weapon === 'Unarmed' ? 'no weapon equipped' : hud.activeWeapon === 'squash-racket' ? 'hit the squash ball' : hud.weapon === 'Printed bat' ? 'swing bat' : 'aim & fire'}</span>
         <span><kbd>E</kbd> interact · use cell</span>
@@ -4645,7 +4653,7 @@ function SandboxGame({ onExit, targetsRef, homepageRef, cameraXRef, sandboxWaveA
           <button type="button" aria-label="Move right" onPointerDown={pressControl('arrowright')} onPointerUp={releaseControl('arrowright')} onPointerCancel={releaseControl('arrowright')} onPointerLeave={releaseControl('arrowright')}>→</button>
         </div>
         <div className="sandbox-action-pad">
-          <button type="button" aria-label={hud.jetpackOwned ? 'Jump or hold to use jetpack' : 'Jump'} onPointerDown={pressControl(' ')} onPointerUp={releaseControl(' ')} onPointerCancel={releaseControl(' ')} onPointerLeave={releaseControl(' ')}>{hud.jetpackOwned ? 'BOOST' : 'JUMP'}</button>
+          <button type="button" aria-label={hud.jetpackOwned ? 'Jump, double jump, or hold to use jetpack' : 'Jump or double jump'} onPointerDown={pressControl(' ')} onPointerUp={releaseControl(' ')} onPointerCancel={releaseControl(' ')} onPointerLeave={releaseControl(' ')}>{hud.jetpackOwned ? 'BOOST' : 'JUMP'}</button>
           {!galleryOpen && <button
             type="button"
             disabled={hud.activeWeapon === 'none'}

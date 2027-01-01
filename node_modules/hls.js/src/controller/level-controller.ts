@@ -2,7 +2,7 @@ import BasePlaylistController from './base-playlist-controller';
 import { ErrorDetails, ErrorTypes } from '../errors';
 import { Events } from '../events';
 import { isVideoRange, Level, VideoRangeValues } from '../types/level';
-import { LoaderContextType, PlaylistLevelType } from '../types/loader';
+import { PlaylistContextType, PlaylistLevelType } from '../types/loader';
 import {
   areCodecsMediaSourceSupported,
   codecsSetSelectionPreferenceValue,
@@ -37,9 +37,6 @@ export default class LevelController extends BasePlaylistController {
   private currentLevelIndex: number = -1;
   private manualLevelIndex: number = -1;
   private steering: ContentSteeringController | null;
-  private lastABRSwitchTime: number = -1;
-
-  private _iframeVariants: LevelParsed[] = [];
 
   public onParsedComplete!: Function;
 
@@ -98,8 +95,6 @@ export default class LevelController extends BasePlaylistController {
     this.currentLevel = null;
     this._levels = [];
     this._maxAutoLevel = -1;
-
-    this._iframeVariants = [];
   }
 
   private onManifestLoading(
@@ -120,23 +115,36 @@ export default class LevelController extends BasePlaylistController {
     let resolutionFound = false;
     let videoCodecFound = false;
     let audioCodecFound = false;
-    let imageCodecFound = false;
 
     data.levels.forEach((levelParsed: LevelParsed) => {
       const attributes = levelParsed.attrs;
-      const supported = setTrackCodecsAndReturnSupported(
-        levelParsed,
-        preferManagedMediaSource,
-      );
-      const { audioCodec, videoCodec, imageCodec, width, height } = levelParsed;
-      if (!supported) {
-        this.log(`Some or all CODECS not supported "${attributes.CODECS}"`);
-        return;
+      let { audioCodec, videoCodec } = levelParsed;
+      if (audioCodec) {
+        // Returns empty and set to undefined for 'mp4a.40.34' with fallback to 'audio/mpeg' SourceBuffer
+        levelParsed.audioCodec = audioCodec =
+          getCodecCompatibleName(audioCodec, preferManagedMediaSource) ||
+          undefined;
       }
+
+      if (videoCodec) {
+        videoCodec = levelParsed.videoCodec = convertAVC1ToAVCOTI(videoCodec);
+      }
+
+      // only keep levels with supported audio/video codecs
+      const { width, height, unknownCodecs } = levelParsed;
+      const unknownUnsupportedCodecCount = unknownCodecs?.length || 0;
+
       resolutionFound ||= !!(width && height);
       videoCodecFound ||= !!videoCodec;
       audioCodecFound ||= !!audioCodec;
-      imageCodecFound ||= !!imageCodec;
+      if (
+        unknownUnsupportedCodecCount ||
+        (audioCodec && !this.isAudioSupported(audioCodec)) ||
+        (videoCodec && !this.isVideoSupported(videoCodec))
+      ) {
+        this.log(`Some or all CODECS not supported "${attributes.CODECS}"`);
+        return;
+      }
 
       const {
         CODECS,
@@ -165,7 +173,7 @@ export default class LevelController extends BasePlaylistController {
         const level = this.createLevel(levelParsed);
         redundantSet[levelKey] = level;
         levels.push(level);
-      } else if (!levelParsed.iframes) {
+      } else {
         redundantSet[levelKey].addGroupId('audio', attributes.AUDIO);
         redundantSet[levelKey].addGroupId('text', attributes.SUBTITLES);
       }
@@ -177,7 +185,6 @@ export default class LevelController extends BasePlaylistController {
       resolutionFound,
       videoCodecFound,
       audioCodecFound,
-      imageCodecFound,
     );
   }
 
@@ -186,10 +193,7 @@ export default class LevelController extends BasePlaylistController {
     const supplemental = levelParsed.supplemental;
     if (
       supplemental?.videoCodec &&
-      !isVideoSupported(
-        supplemental.videoCodec,
-        this.hls.config.preferManagedMediaSource,
-      )
+      !this.isVideoSupported(supplemental.videoCodec)
     ) {
       const error = new Error(
         `SUPPLEMENTAL-CODECS not supported "${supplemental.videoCodec}"`,
@@ -200,19 +204,33 @@ export default class LevelController extends BasePlaylistController {
     return level;
   }
 
+  private isAudioSupported(codec: string): boolean {
+    return areCodecsMediaSourceSupported(
+      codec,
+      'audio',
+      this.hls.config.preferManagedMediaSource,
+    );
+  }
+
+  private isVideoSupported(codec: string): boolean {
+    return areCodecsMediaSourceSupported(
+      codec,
+      'video',
+      this.hls.config.preferManagedMediaSource,
+    );
+  }
+
   private filterAndSortMediaOptions(
     filteredLevels: Level[],
     data: ManifestLoadedData,
     resolutionFound: boolean,
     videoCodecFound: boolean,
     audioCodecFound: boolean,
-    imageCodecFound: boolean,
   ) {
     let audioTracks: MediaPlaylist[] = [];
     let subtitleTracks: MediaPlaylist[] = [];
     let levels = filteredLevels;
     const statsParsing = data.stats?.parsing || {};
-    const preferManagedMediaSource = this.hls.config.preferManagedMediaSource;
 
     // remove audio-only and invalid video-range levels if we also have levels with video codecs or RESOLUTION signalled
     if ((resolutionFound || videoCodecFound) && audioCodecFound) {
@@ -220,11 +238,6 @@ export default class LevelController extends BasePlaylistController {
         ({ videoCodec, videoRange, width, height }) =>
           (!!videoCodec || !!(width && height)) && isVideoRange(videoRange),
       );
-    }
-
-    // image codec handling requires image-only iframe player fed only image iframe variants
-    if (videoCodecFound && imageCodecFound) {
-      levels = levels.filter((lvl) => !lvl.imageCodec);
     }
 
     if (levels.length === 0) {
@@ -262,9 +275,7 @@ export default class LevelController extends BasePlaylistController {
 
     if (data.audioTracks) {
       audioTracks = data.audioTracks.filter(
-        (track) =>
-          !track.audioCodec ||
-          isAudioSupported(track.audioCodec, preferManagedMediaSource),
+        (track) => !track.audioCodec || this.isAudioSupported(track.audioCodec),
       );
       // Assign ids after filtering as array indices by group-id
       assignTrackIdsByGroup(audioTracks);
@@ -357,11 +368,6 @@ export default class LevelController extends BasePlaylistController {
       }
     }
 
-    const iframeVariants = data.iframeVariants.filter((parsedVariant) =>
-      setTrackCodecsAndReturnSupported(parsedVariant, preferManagedMediaSource),
-    );
-    this._iframeVariants = iframeVariants;
-
     // Audio is only alternate if manifest include a URI along with the audio group tag,
     // and this is not an audio-only stream where levels contain audio-only
     const audioOnly = audioCodecFound && !videoCodecFound;
@@ -373,7 +379,6 @@ export default class LevelController extends BasePlaylistController {
       levels,
       audioTracks,
       subtitleTracks,
-      iframeVariants,
       sessionData: data.sessionData,
       sessionKeys: data.sessionKeys,
       firstLevel: this._firstLevel,
@@ -385,13 +390,6 @@ export default class LevelController extends BasePlaylistController {
     };
     statsParsing.end = performance.now();
     this.hls.trigger(Events.MANIFEST_PARSED, edata);
-  }
-
-  get iframeVariants(): LevelParsed[] | null {
-    if (this._iframeVariants.length === 0) {
-      return null;
-    }
-    return this._iframeVariants;
   }
 
   get levels(): Level[] | null {
@@ -579,7 +577,7 @@ export default class LevelController extends BasePlaylistController {
     }
 
     if (
-      data.context.type === LoaderContextType.LEVEL &&
+      data.context.type === PlaylistContextType.LEVEL &&
       data.context.level === this.level
     ) {
       this.checkRetry(data);
@@ -591,7 +589,7 @@ export default class LevelController extends BasePlaylistController {
     event: Events.FRAG_BUFFERED,
     { frag }: FragBufferedData,
   ) {
-    if (frag.type === PlaylistLevelType.MAIN) {
+    if (frag !== undefined && frag.type === PlaylistLevelType.MAIN) {
       const el = frag.elementaryStreams;
       if (!Object.keys(el).some((type) => !!el[type])) {
         return;
@@ -681,28 +679,6 @@ export default class LevelController extends BasePlaylistController {
   }
 
   set nextLoadLevel(nextLevel) {
-    const currentLevel = this.currentLevelIndex;
-    const isABRSwitch = this.manualLevelIndex === -1;
-    if (isABRSwitch && nextLevel !== currentLevel && nextLevel !== -1) {
-      const abrSwitchInterval = this.hls.config.abrSwitchInterval;
-      if (abrSwitchInterval > 0) {
-        const now = performance.now();
-        const delta = now - this.lastABRSwitchTime;
-        const intervalMs = abrSwitchInterval * 1000;
-        if (this.lastABRSwitchTime > -1 && delta < intervalMs) {
-          this.warn(
-            `Preventing ABR level switch: ${currentLevel} -> ${nextLevel} (${Math.round(delta)}ms < ${intervalMs}ms / ${abrSwitchInterval}s)`,
-          );
-          return;
-        }
-
-        this.lastABRSwitchTime = now;
-        this.log(
-          `Allowing ABR level switch: ${currentLevel} -> ${nextLevel} (${Math.round(delta)}ms >= ${intervalMs}ms / ${abrSwitchInterval}s)`,
-        );
-      }
-    }
-
     this.level = nextLevel;
     if (this.manualLevelIndex === -1) {
       this.hls.nextAutoLevel = nextLevel;
@@ -765,54 +741,6 @@ export default class LevelController extends BasePlaylistController {
       });
     }
   }
-}
-
-function isAudioSupported(
-  codec: string,
-  preferManagedMediaSource: boolean,
-): boolean {
-  return areCodecsMediaSourceSupported(
-    codec,
-    'audio',
-    preferManagedMediaSource,
-  );
-}
-
-function isVideoSupported(
-  codec: string,
-  preferManagedMediaSource: boolean,
-): boolean {
-  return areCodecsMediaSourceSupported(
-    codec,
-    'video',
-    preferManagedMediaSource,
-  );
-}
-
-function setTrackCodecsAndReturnSupported(
-  levelParsed: LevelParsed,
-  preferManagedMediaSource: boolean,
-): boolean {
-  let { audioCodec, videoCodec } = levelParsed;
-  if (audioCodec) {
-    // Returns empty and set to undefined for 'mp4a.40.34' with fallback to 'audio/mpeg' SourceBuffer
-    levelParsed.audioCodec = audioCodec =
-      getCodecCompatibleName(audioCodec, preferManagedMediaSource) || undefined;
-  }
-  if (videoCodec) {
-    videoCodec = levelParsed.videoCodec = convertAVC1ToAVCOTI(videoCodec);
-  }
-  // only keep levels with supported audio/video codecs
-  const { unknownCodecs } = levelParsed;
-  const unknownUnsupportedCodecCount = unknownCodecs?.length || 0;
-  if (
-    unknownUnsupportedCodecCount ||
-    (audioCodec && !isAudioSupported(audioCodec, preferManagedMediaSource)) ||
-    (videoCodec && !isVideoSupported(videoCodec, preferManagedMediaSource))
-  ) {
-    return false;
-  }
-  return true;
 }
 
 function assignTrackIdsByGroup(tracks: MediaPlaylist[]): void {

@@ -1,13 +1,12 @@
 import BasePlaylistController from './base-playlist-controller';
 import { ErrorDetails, ErrorTypes } from '../errors';
 import { Events } from '../events';
-import { LoaderContextType } from '../types/loader';
+import { PlaylistContextType } from '../types/loader';
 import { mediaAttributesIdentical } from '../utils/media-option-attributes';
 import {
   audioMatchPredicate,
   findClosestLevelWithAudioGroup,
   findMatchingOption,
-  inGroupOrNone,
   matchesOption,
   useAlternateAudio,
 } from '../utils/rendition-helper';
@@ -90,10 +89,7 @@ class AudioTrackController extends BasePlaylistController {
     const { id, groupId, details } = data;
     const trackInActiveGroup = this.tracksInGroup[id];
 
-    if (
-      !trackInActiveGroup ||
-      trackInActiveGroup.groupId !== (groupId as string | undefined)
-    ) {
+    if (!trackInActiveGroup || trackInActiveGroup.groupId !== groupId) {
       this.warn(
         `Audio track with id:${id} and group:${groupId} not found in active group ${trackInActiveGroup?.groupId}`,
       );
@@ -142,8 +138,9 @@ class AudioTrackController extends BasePlaylistController {
       this.trackId = -1;
       this.currentTrack = null;
 
-      const audioTracks = this.tracks.filter((track): boolean =>
-        inGroupOrNone(track.groupId, audioGroups),
+      const audioTracks = this.tracks.filter(
+        (track): boolean =>
+          !audioGroups || audioGroups.indexOf(track.groupId) !== -1,
       );
       if (audioTracks.length) {
         // Disable selectDefaultTrack if there are no default tracks
@@ -221,9 +218,9 @@ class AudioTrackController extends BasePlaylistController {
     }
 
     if (
-      data.context.type === LoaderContextType.AUDIO_TRACK &&
+      data.context.type === PlaylistContextType.AUDIO_TRACK &&
       data.context.id === this.trackId &&
-      inGroupOrNone(data.context.groupId, this.groupIds)
+      (!this.groupIds || this.groupIds.indexOf(data.context.groupId) !== -1)
     ) {
       this.checkRetry(data);
     }
@@ -245,16 +242,6 @@ class AudioTrackController extends BasePlaylistController {
     // If audio track is selected from API then don't choose from the manifest default track
     this.selectDefaultTrack = false;
     this.setAudioTrack(newId);
-  }
-
-  get nextAudioTrack(): number {
-    return this.trackId;
-  }
-
-  set nextAudioTrack(newId: number) {
-    // If audio track is selected from API then don't choose from the manifest default track
-    this.selectDefaultTrack = false;
-    this.setAudioTrack(newId, false);
   }
 
   public setAudioOption(
@@ -282,10 +269,7 @@ class AudioTrackController extends BasePlaylistController {
         );
         if (groupIndex > -1) {
           const track = this.tracksInGroup[groupIndex];
-          this.setAudioTrack(
-            groupIndex,
-            'flushImmediate' in audioOption && audioOption.flushImmediate,
-          );
+          this.setAudioTrack(groupIndex);
           return track;
         } else if (currentTrack) {
           // Find option in nearest level audio group
@@ -323,7 +307,7 @@ class AudioTrackController extends BasePlaylistController {
     return null;
   }
 
-  private setAudioTrack(newId: number, flushImmediate: boolean = true): void {
+  private setAudioTrack(newId: number): void {
     const tracks = this.tracksInGroup;
 
     // check if level idx is valid
@@ -344,10 +328,7 @@ class AudioTrackController extends BasePlaylistController {
     );
     this.trackId = newId;
     this.currentTrack = track;
-    this.hls.trigger(Events.AUDIO_TRACK_SWITCHING, {
-      ...track,
-      flushImmediate,
-    });
+    this.hls.trigger(Events.AUDIO_TRACK_SWITCHING, { ...track });
     // Do not reload track unless live
     if (trackLoaded) {
       return;

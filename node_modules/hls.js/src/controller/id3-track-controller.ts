@@ -1,4 +1,5 @@
-import { getId3Frames, isId3TimestampFrame } from '@svta/cml-id3';
+import { getId3Frames } from '@svta/common-media-library/id3/getId3Frames';
+import { isId3TimestampFrame } from '@svta/common-media-library/id3/isId3TimestampFrame';
 import { Events } from '../events';
 import {
   isDateRangeCueAttribute,
@@ -7,7 +8,11 @@ import {
 import { MetadataSchema } from '../types/demuxer';
 import { hexToArrayBuffer } from '../utils/hex';
 import { stringify } from '../utils/safe-json-stringify';
-import { createTrackNode, removeCuesInRange } from '../utils/texttrack-utils';
+import {
+  clearCurrentCues,
+  removeCuesInRange,
+  sendAddTrackEvent,
+} from '../utils/texttrack-utils';
 import type { MediaFragment } from '../hls';
 import type Hls from '../hls';
 import type { DateRange } from '../loader/date-range';
@@ -70,9 +75,9 @@ const MAX_CUE_ENDTIME = (() => {
   return Number.POSITIVE_INFINITY;
 })();
 
-export class ID3TrackController implements ComponentAPI {
+class ID3TrackController implements ComponentAPI {
   private hls: Hls | null;
-  private id3Track: HTMLTrackElement | null = null;
+  private id3Track: TextTrack | null = null;
   private media: HTMLMediaElement | null = null;
   private dateRangeCuesAppended: Record<
     string,
@@ -141,6 +146,9 @@ export class ID3TrackController implements ComponentAPI {
     data: MediaAttachingData,
   ): void {
     this.media = data.media;
+    if (data.overrides?.cueRemoval === false) {
+      this.removeCues = false;
+    }
   }
 
   private onMediaAttached() {
@@ -160,7 +168,9 @@ export class ID3TrackController implements ComponentAPI {
       return;
     }
     if (this.id3Track) {
-      this.id3Track.remove();
+      if (this.removeCues) {
+        clearCurrentCues(this.id3Track, this.onEventCueEnter);
+      }
       this.id3Track = null;
     }
     this.dateRangeCuesAppended = {};
@@ -170,8 +180,27 @@ export class ID3TrackController implements ComponentAPI {
     this.dateRangeCuesAppended = {};
   }
 
-  private createTrack(media: HTMLMediaElement): HTMLTrackElement {
-    return createTrackNode(media, 'metadata', 'id3', '', 'hidden');
+  private createTrack(media: HTMLMediaElement): TextTrack {
+    const track = this.getID3Track(media.textTracks) as TextTrack;
+    track.mode = 'hidden';
+    return track;
+  }
+
+  private getID3Track(textTracks: TextTrackList): TextTrack | void {
+    if (!this.media) {
+      return;
+    }
+    for (let i = 0; i < textTracks.length; i++) {
+      const textTrack: TextTrack = textTracks[i];
+      if (textTrack.kind === 'metadata' && textTrack.label === 'id3') {
+        // send 'addtrack' when reusing the textTrack for metadata,
+        // same as what we do for captions
+        sendAddTrackEvent(textTrack, this.media);
+
+        return textTrack;
+      }
+    }
+    return this.media.addTextTrack('metadata', 'id3');
   }
 
   private onFragParsingMetadata(
@@ -235,7 +264,7 @@ export class ID3TrackController implements ComponentAPI {
             type,
           );
           if (cue) {
-            this.id3Track.track.addCue(cue);
+            this.id3Track.addCue(cue);
           }
         }
       }
@@ -243,7 +272,7 @@ export class ID3TrackController implements ComponentAPI {
   }
 
   private updateId3CueEnds(startTime: number, type: MetadataSchema) {
-    const cues = this.id3Track?.track.cues;
+    const cues = this.id3Track?.cues;
     if (cues) {
       for (let i = cues.length; i--; ) {
         const cue = cues[i] as any;
@@ -286,7 +315,7 @@ export class ID3TrackController implements ComponentAPI {
             enableID3MetadataCues) ||
           ((cue as any).type === MetadataSchema.emsg && enableEmsgMetadataCues);
       }
-      removeCuesInRange(id3Track.track, startOffset, endOffset, predicate);
+      removeCuesInRange(id3Track, startOffset, endOffset, predicate);
     }
   }
 
@@ -343,7 +372,7 @@ export class ID3TrackController implements ComponentAPI {
         if (cue) {
           cue.id = assetPlayerId;
           this.id3Track ||= this.createTrack(this.media);
-          this.id3Track.track.addCue(cue);
+          this.id3Track.addCue(cue);
           cue.addEventListener('enter', this.onEventCueEnter);
         }
       }
@@ -358,9 +387,9 @@ export class ID3TrackController implements ComponentAPI {
     let dateRangeCuesAppended = this.dateRangeCuesAppended;
     // Remove cues from track not found in details.dateRanges
     if (id3Track && removeOldCues) {
-      if (id3Track.track.cues?.length) {
+      if (id3Track.cues?.length) {
         const idsToRemove = Object.keys(dateRangeCuesAppended).filter(
-          (id) => ids.indexOf(id) === -1,
+          (id) => !ids.includes(id),
         );
         for (let i = idsToRemove.length; i--; ) {
           const id = idsToRemove[i];
@@ -372,7 +401,7 @@ export class ID3TrackController implements ComponentAPI {
               if (cue) {
                 cue.removeEventListener('enter', this.onEventCueEnter);
                 try {
-                  id3Track.track.removeCue(cue);
+                  id3Track.removeCue(cue);
                 } catch (e) {
                   /* no-op */
                 }
@@ -463,7 +492,7 @@ export class ID3TrackController implements ComponentAPI {
           );
           if (cue) {
             cue.id = id;
-            this.id3Track.track.addCue(cue);
+            this.id3Track.addCue(cue);
             cues[key] = cue;
             if (__USE_INTERSTITIALS__ && interstitialsController) {
               if (key === 'X-ASSET-LIST' || key === 'X-ASSET-URL') {

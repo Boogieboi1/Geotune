@@ -1,6 +1,9 @@
 import { getMediaSource } from './mediasource-helper';
 import { isHEVC } from './mp4-tools';
-import { userAgentHevcSupportIsInaccurate } from './user-agent';
+
+export const userAgentHevcSupportIsInaccurate = () => {
+  return /\(Windows.+Firefox\//i.test(navigator.userAgent);
+};
 
 // from http://mp4ra.org/codecs.html
 // values indicate codec selection preference (lower is higher priority)
@@ -78,12 +81,9 @@ export const sampleEntryCodesISO = {
     stpp: 1,
     wvtt: 1,
   },
-  image: {
-    mjpg: 1,
-  },
 } as const;
 
-export type CodecType = 'audio' | 'video' | 'text' | 'image';
+export type CodecType = 'audio' | 'video';
 
 export function isCodecType(codec: string, type: CodecType): boolean {
   const typeCodes = sampleEntryCodesISO[type];

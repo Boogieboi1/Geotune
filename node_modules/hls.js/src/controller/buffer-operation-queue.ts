@@ -74,35 +74,19 @@ export default class BufferOperationQueue {
         if (label === 'async-blocker' || label === 'async-blocker-prepend') {
           queue[0].execute();
           queue.splice(0, 1);
-        } else if (label === 'block-audio') {
-          queue.splice(0, 1);
         }
       },
     );
   }
 
-  public insertNext(operations: BufferOperation[], type: SourceBufferName) {
+  public unblockAudio(op: BufferOperation) {
     if (this.queues === null) {
       return;
     }
-    // Insert after the current (index 0) operation so they execute next
-    this.queues[type].splice(1, 0, ...operations);
-  }
-
-  public unblockAudio() {
-    if (this.queues === null) {
-      return;
-    }
-    if (this.current('audio')?.label === 'block-audio') {
+    const queue = this.queues.audio;
+    if (queue[0] === op) {
       this.shiftAndExecuteNext('audio');
     }
-  }
-
-  public audioBlocking(): boolean {
-    if (this.queues === null) {
-      return false;
-    }
-    return this.queues.audio.some((op) => op.label === 'block-audio');
   }
 
   public executeNext(type: SourceBufferName) {

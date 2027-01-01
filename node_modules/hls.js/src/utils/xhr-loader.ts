@@ -1,37 +1,49 @@
-import BaseLoader from './base-loader';
-import { shouldRetry } from './error-helper';
-import { logger } from './logger';
+import { getRetryDelay, shouldRetry } from './error-helper';
+import { LoadStats } from '../loader/load-stats';
+import { logger } from '../utils/logger';
 import type { HlsConfig } from '../config';
+import type { RetryConfig } from '../config';
 import type {
+  Loader,
+  LoaderCallbacks,
   LoaderConfiguration,
   LoaderContext,
   LoaderResponse,
+  LoaderStats,
 } from '../types/loader';
 
 const AGE_HEADER_LINE_REGEX = /^age:\s*[\d.]+\s*$/im;
 
-class XhrLoader extends BaseLoader {
+class XhrLoader implements Loader<LoaderContext> {
   private xhrSetup:
-    | ((
-        xhr: XMLHttpRequest,
-        url: string,
-        context: LoaderContext,
-      ) => Promise<void> | void)
+    | ((xhr: XMLHttpRequest, url: string) => Promise<void> | void)
     | null;
+  private requestTimeout?: number;
+  private retryTimeout?: number;
+  private retryDelay: number;
+  private config: LoaderConfiguration | null = null;
+  private callbacks: LoaderCallbacks<LoaderContext> | null = null;
+  public context: LoaderContext | null = null;
+
   private loader: XMLHttpRequest | null = null;
+  public stats: LoaderStats;
 
   constructor(config: HlsConfig) {
-    super();
-    this.xhrSetup = config.xhrSetup || null;
+    this.xhrSetup = config ? config.xhrSetup || null : null;
+    this.stats = new LoadStats();
+    this.retryDelay = 0;
   }
 
-  destroy(): void {
-    super.destroy();
+  destroy() {
+    this.callbacks = null;
+    this.abortInternal();
     this.loader = null;
+    this.config = null;
+    this.context = null;
     this.xhrSetup = null;
   }
 
-  protected abortInternal(): void {
+  abortInternal() {
     const loader = this.loader;
     self.clearTimeout(this.requestTimeout);
     self.clearTimeout(this.retryTimeout);
@@ -45,15 +57,33 @@ class XhrLoader extends BaseLoader {
     }
   }
 
-  protected getNetworkDetails(): XMLHttpRequest | null {
-    return this.loader;
+  abort() {
+    this.abortInternal();
+    if (this.callbacks?.onAbort) {
+      this.callbacks.onAbort(
+        this.stats,
+        this.context as LoaderContext,
+        this.loader,
+      );
+    }
   }
 
-  protected resetInternalLoader(): void {
-    this.loader = null;
+  load(
+    context: LoaderContext,
+    config: LoaderConfiguration,
+    callbacks: LoaderCallbacks<LoaderContext>,
+  ) {
+    if (this.stats.loading.start) {
+      throw new Error('Loader can only be used once.');
+    }
+    this.stats.loading.start = self.performance.now();
+    this.context = context;
+    this.config = config;
+    this.callbacks = callbacks;
+    this.loadInternal();
   }
 
-  protected loadInternal(): void {
+  loadInternal() {
     const { config, context } = this;
     if (!config || !context) {
       return;
@@ -70,12 +100,12 @@ class XhrLoader extends BaseLoader {
       Promise.resolve()
         .then(() => {
           if (this.loader !== xhr || this.stats.aborted) return;
-          return xhrSetup.call(this, xhr, context.url, context);
+          return xhrSetup(xhr, context.url);
         })
         .catch((error: Error) => {
           if (this.loader !== xhr || this.stats.aborted) return;
           xhr.open('GET', context.url, true);
-          return xhrSetup.call(this, xhr, context.url, context);
+          return xhrSetup(xhr, context.url);
         })
         .then(() => {
           if (this.loader !== xhr || this.stats.aborted) return;
@@ -96,11 +126,11 @@ class XhrLoader extends BaseLoader {
     }
   }
 
-  private openAndSendXhr(
+  openAndSendXhr(
     xhr: XMLHttpRequest,
     context: LoaderContext,
     config: LoaderConfiguration,
-  ): void {
+  ) {
     if (!xhr.readyState) {
       xhr.open('GET', context.url, true);
     }
@@ -116,7 +146,7 @@ class XhrLoader extends BaseLoader {
     if (context.rangeEnd) {
       xhr.setRequestHeader(
         'Range',
-        `bytes=${context.rangeStart}-${context.rangeEnd - 1}`,
+        'bytes=' + context.rangeStart + '-' + (context.rangeEnd - 1),
       );
     }
 
@@ -136,7 +166,7 @@ class XhrLoader extends BaseLoader {
     xhr.send();
   }
 
-  private readystatechange(): void {
+  readystatechange() {
     const { context, loader: xhr, stats } = this;
     if (!context || !xhr) {
       return;
@@ -199,14 +229,6 @@ class XhrLoader extends BaseLoader {
               data: data,
               code: status,
             };
-            if (
-              context.rangeEnd &&
-              len !== context.rangeEnd - context.rangeStart!
-            ) {
-              logger.warn(
-                `Payload length ${len} does not match requested Range: bytes=${context.rangeStart}-${context.rangeEnd - 1}`,
-              );
-            }
             this.callbacks?.onSuccess(response, stats, context, xhr);
             return;
           }
@@ -236,7 +258,49 @@ class XhrLoader extends BaseLoader {
     }
   }
 
-  private loadprogress(event: ProgressEvent): void {
+  loadtimeout() {
+    if (!this.config) return;
+    const retryConfig = this.config.loadPolicy.timeoutRetry;
+    const retryCount = this.stats.retry;
+    if (shouldRetry(retryConfig, retryCount, true)) {
+      this.retry(retryConfig);
+    } else {
+      logger.warn(`timeout while loading ${this.context?.url}`);
+      const callbacks = this.callbacks;
+      if (callbacks) {
+        this.abortInternal();
+        callbacks.onTimeout(
+          this.stats,
+          this.context as LoaderContext,
+          this.loader,
+        );
+      }
+    }
+  }
+
+  retry(retryConfig: RetryConfig) {
+    const { context, stats } = this;
+    this.retryDelay = getRetryDelay(retryConfig, stats.retry);
+    stats.retry++;
+    logger.warn(
+      `${
+        status ? 'HTTP Status ' + status : 'Timeout'
+      } while loading ${context?.url}, retrying ${stats.retry}/${
+        retryConfig.maxNumRetry
+      } in ${this.retryDelay}ms`,
+    );
+    // abort and reset internal state
+    this.abortInternal();
+    this.loader = null;
+    // schedule retry
+    self.clearTimeout(this.retryTimeout);
+    this.retryTimeout = self.setTimeout(
+      this.loadInternal.bind(this),
+      this.retryDelay,
+    );
+  }
+
+  loadprogress(event: ProgressEvent) {
     const stats = this.stats;
 
     stats.loaded = event.loaded;

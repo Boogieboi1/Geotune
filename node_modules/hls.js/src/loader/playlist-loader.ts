@@ -9,7 +9,7 @@
 import M3U8Parser from './m3u8-parser';
 import { ErrorDetails, ErrorTypes } from '../errors';
 import { Events } from '../events';
-import { LoaderContextType, PlaylistLevelType } from '../types/loader';
+import { PlaylistContextType, PlaylistLevelType } from '../types/loader';
 import { AttrList } from '../utils/attr-list';
 import {
   areCodecsMediaSourceSupported,
@@ -35,11 +35,9 @@ import type {
   LoaderContext,
   LoaderResponse,
   LoaderStats,
-  PlaylistContextType,
   PlaylistLoaderContext,
 } from '../types/loader';
 import type { MediaAttributes, MediaPlaylist } from '../types/media-playlist';
-import type { NullableNetworkDetails } from '../types/network-details';
 
 function mapContextToLevelType(
   context: PlaylistLoaderContext,
@@ -47,9 +45,9 @@ function mapContextToLevelType(
   const { type } = context;
 
   switch (type) {
-    case LoaderContextType.AUDIO_TRACK:
+    case PlaylistContextType.AUDIO_TRACK:
       return PlaylistLevelType.AUDIO;
-    case LoaderContextType.SUBTITLE_TRACK:
+    case PlaylistContextType.SUBTITLE_TRACK:
       return PlaylistLevelType.SUBTITLE;
     default:
       return PlaylistLevelType.MAIN;
@@ -165,7 +163,7 @@ class PlaylistLoader implements NetworkComponentAPI {
       id: null,
       level: 0,
       responseType: 'text',
-      type: LoaderContextType.MANIFEST,
+      type: PlaylistContextType.MANIFEST,
       url,
       deliveryDirectives: null,
       levelOrTrack: null,
@@ -179,7 +177,7 @@ class PlaylistLoader implements NetworkComponentAPI {
       level,
       pathwayId,
       responseType: 'text',
-      type: LoaderContextType.LEVEL,
+      type: PlaylistContextType.LEVEL,
       url,
       deliveryDirectives,
       levelOrTrack: levelInfo,
@@ -196,7 +194,7 @@ class PlaylistLoader implements NetworkComponentAPI {
       groupId,
       level: null,
       responseType: 'text',
-      type: LoaderContextType.AUDIO_TRACK,
+      type: PlaylistContextType.AUDIO_TRACK,
       url,
       deliveryDirectives,
       levelOrTrack: track,
@@ -213,7 +211,7 @@ class PlaylistLoader implements NetworkComponentAPI {
       groupId,
       level: null,
       responseType: 'text',
-      type: LoaderContextType.SUBTITLE_TRACK,
+      type: PlaylistContextType.SUBTITLE_TRACK,
       url,
       deliveryDirectives,
       levelOrTrack: track,
@@ -225,7 +223,7 @@ class PlaylistLoader implements NetworkComponentAPI {
     data: LevelsUpdatedData,
   ) {
     // abort and delete loader of removed levels
-    const loader = this.loaders[LoaderContextType.LEVEL];
+    const loader = this.loaders[PlaylistContextType.LEVEL];
     if (loader) {
       const context = loader.context;
       if (
@@ -235,7 +233,7 @@ class PlaylistLoader implements NetworkComponentAPI {
         )
       ) {
         loader.abort();
-        delete this.loaders[LoaderContextType.LEVEL];
+        delete this.loaders[PlaylistContextType.LEVEL];
       }
     }
   }
@@ -251,7 +249,8 @@ class PlaylistLoader implements NetworkComponentAPI {
       const logger = this.hls.logger;
       const loaderContext = loader.context as PlaylistLoaderContext;
       if (
-        loaderContext?.levelOrTrack === context.levelOrTrack &&
+        loaderContext &&
+        loaderContext.levelOrTrack === context.levelOrTrack &&
         (loaderContext.url === context.url ||
           (loaderContext.deliveryDirectives && !context.deliveryDirectives))
       ) {
@@ -276,7 +275,7 @@ class PlaylistLoader implements NetworkComponentAPI {
     // apply different configs for retries depending on
     // context (manifest, level, audio/subs playlist)
     let loadPolicy: LoaderConfig;
-    if (context.type === LoaderContextType.MANIFEST) {
+    if (context.type === PlaylistContextType.MANIFEST) {
       loadPolicy = config.manifestLoadPolicy.default;
     } else {
       loadPolicy = Object.assign({}, config.playlistLoadPolicy.default, {
@@ -290,15 +289,18 @@ class PlaylistLoader implements NetworkComponentAPI {
     // (the default of 10000ms is counter productive to blocking playlist reload requests)
     if (Number.isFinite(context.deliveryDirectives?.part)) {
       let levelDetails: LevelDetails | undefined;
-      if (context.type === LoaderContextType.LEVEL && context.level !== null) {
+      if (
+        context.type === PlaylistContextType.LEVEL &&
+        context.level !== null
+      ) {
         levelDetails = this.hls.levels[context.level].details;
       } else if (
-        context.type === LoaderContextType.AUDIO_TRACK &&
+        context.type === PlaylistContextType.AUDIO_TRACK &&
         context.id !== null
       ) {
         levelDetails = this.hls.audioTracks[context.id].details;
       } else if (
-        context.type === LoaderContextType.SUBTITLE_TRACK &&
+        context.type === PlaylistContextType.SUBTITLE_TRACK &&
         context.id !== null
       ) {
         levelDetails = this.hls.subtitleTracks[context.id].details;
@@ -345,7 +347,7 @@ class PlaylistLoader implements NetworkComponentAPI {
         stats.parsing.start = performance.now();
         if (
           M3U8Parser.isMediaPlaylist(string) ||
-          context.type !== LoaderContextType.MANIFEST
+          context.type !== PlaylistContextType.MANIFEST
         ) {
           this.handleTrackOrLevelPlaylist(
             response,
@@ -403,7 +405,7 @@ class PlaylistLoader implements NetworkComponentAPI {
     response: LoaderResponse,
     stats: LoaderStats,
     context: PlaylistLoaderContext,
-    networkDetails: NullableNetworkDetails,
+    networkDetails: any,
   ): void {
     const hls = this.hls;
     const string = response.data as string;
@@ -427,7 +429,6 @@ class PlaylistLoader implements NetworkComponentAPI {
     const {
       contentSteering,
       levels,
-      iframeVariants,
       sessionData,
       sessionKeys,
       startTimeOffset,
@@ -512,11 +513,11 @@ class PlaylistLoader implements NetworkComponentAPI {
         });
       }
     }
+
     hls.trigger(Events.MANIFEST_LOADED, {
       levels,
       audioTracks,
       subtitles,
-      iframeVariants,
       captions,
       contentSteering,
       url,
@@ -533,7 +534,7 @@ class PlaylistLoader implements NetworkComponentAPI {
     response: LoaderResponse,
     stats: LoaderStats,
     context: PlaylistLoaderContext,
-    networkDetails: NullableNetworkDetails,
+    networkDetails: any,
     loader: Loader<PlaylistLoaderContext> | undefined,
   ): void {
     const hls = this.hls;
@@ -559,7 +560,7 @@ class PlaylistLoader implements NetworkComponentAPI {
     // not a master playlist but a chunk-list (track/level)
     // We fire the manifest-loaded event anyway with the parsed level-details
     // by creating a single-level structure for it.
-    if (type === LoaderContextType.MANIFEST) {
+    if (type === PlaylistContextType.MANIFEST) {
       const singleLevel: LevelParsed = {
         attrs: new AttrList({}),
         bitrate: 0,
@@ -573,7 +574,6 @@ class PlaylistLoader implements NetworkComponentAPI {
       hls.trigger(Events.MANIFEST_LOADED, {
         levels: [singleLevel],
         audioTracks: [],
-        iframeVariants: [],
         url,
         stats,
         networkDetails,
@@ -605,13 +605,13 @@ class PlaylistLoader implements NetworkComponentAPI {
     response: LoaderResponse,
     context: PlaylistLoaderContext,
     error: Error,
-    networkDetails: NullableNetworkDetails,
+    networkDetails: any,
     stats: LoaderStats,
   ): void {
     this.hls.trigger(Events.ERROR, {
       type: ErrorTypes.NETWORK_ERROR,
       details: ErrorDetails.MANIFEST_PARSING_ERROR,
-      fatal: context.type === LoaderContextType.MANIFEST,
+      fatal: context.type === PlaylistContextType.MANIFEST,
       url: response.url,
       err: error,
       error,
@@ -625,7 +625,7 @@ class PlaylistLoader implements NetworkComponentAPI {
 
   private handleNetworkError(
     context: PlaylistLoaderContext,
-    networkDetails: NullableNetworkDetails,
+    networkDetails: any,
     timeout = false,
     response: { code: number; text: string } | undefined,
     stats: LoaderStats,
@@ -635,11 +635,11 @@ class PlaylistLoader implements NetworkComponentAPI {
         ? 'timeout'
         : 'error' + (response ? ' (status ' + response.code + ')' : '')
     } occurred while loading ${context.type}`;
-    if (context.type === LoaderContextType.LEVEL) {
+    if (context.type === PlaylistContextType.LEVEL) {
       message += `: ${context.level} id: ${context.id}`;
     } else if (
-      context.type === LoaderContextType.AUDIO_TRACK ||
-      context.type === LoaderContextType.SUBTITLE_TRACK
+      context.type === PlaylistContextType.AUDIO_TRACK ||
+      context.type === PlaylistContextType.SUBTITLE_TRACK
     ) {
       message += ` id: ${context.id} group-id: "${context.groupId}"`;
     }
@@ -651,25 +651,25 @@ class PlaylistLoader implements NetworkComponentAPI {
     const loader = this.getInternalLoader(context);
 
     switch (context.type) {
-      case LoaderContextType.MANIFEST:
+      case PlaylistContextType.MANIFEST:
         details = timeout
           ? ErrorDetails.MANIFEST_LOAD_TIMEOUT
           : ErrorDetails.MANIFEST_LOAD_ERROR;
         fatal = true;
         break;
-      case LoaderContextType.LEVEL:
+      case PlaylistContextType.LEVEL:
         details = timeout
           ? ErrorDetails.LEVEL_LOAD_TIMEOUT
           : ErrorDetails.LEVEL_LOAD_ERROR;
         fatal = false;
         break;
-      case LoaderContextType.AUDIO_TRACK:
+      case PlaylistContextType.AUDIO_TRACK:
         details = timeout
           ? ErrorDetails.AUDIO_TRACK_LOAD_TIMEOUT
           : ErrorDetails.AUDIO_TRACK_LOAD_ERROR;
         fatal = false;
         break;
-      case LoaderContextType.SUBTITLE_TRACK:
+      case PlaylistContextType.SUBTITLE_TRACK:
         details = timeout
           ? ErrorDetails.SUBTITLE_TRACK_LOAD_TIMEOUT
           : ErrorDetails.SUBTITLE_LOAD_ERROR;
@@ -694,10 +694,7 @@ class PlaylistLoader implements NetworkComponentAPI {
     };
 
     if (response) {
-      let url = context.url;
-      if (networkDetails && 'url' in networkDetails) {
-        url = networkDetails.url;
-      }
+      const url = networkDetails?.url || context.url;
       errorData.response = { url, data: undefined as any, ...response };
     }
 
@@ -709,7 +706,7 @@ class PlaylistLoader implements NetworkComponentAPI {
     response: LoaderResponse,
     stats: LoaderStats,
     context: PlaylistLoaderContext,
-    networkDetails: NullableNetworkDetails,
+    networkDetails: any,
     loader: Loader<PlaylistLoaderContext> | undefined,
   ): void {
     const hls = this.hls;
@@ -721,18 +718,6 @@ class PlaylistLoader implements NetworkComponentAPI {
       typeof context.level === 'number' && parent === PlaylistLevelType.MAIN
         ? (level as number)
         : undefined;
-    if (
-      __USE_IFRAMES__ &&
-      levelOrTrack &&
-      'iframes' in levelOrTrack &&
-      levelOrTrack.iframes &&
-      !levelDetails.iframesOnly
-    ) {
-      levelDetails.playlistParsingError = new Error(
-        `EXT-X-I-FRAME-STREAM-INF media playlist MUST contain an EXT-X-I-FRAMES-ONLY tag`,
-      );
-      levelDetails.iframesOnly = true;
-    }
     const error = levelDetails.playlistParsingError;
     if (error) {
       this.hls.logger.warn(`${error} ${levelDetails.url}`);
@@ -786,8 +771,8 @@ class PlaylistLoader implements NetworkComponentAPI {
     }
 
     switch (type) {
-      case LoaderContextType.MANIFEST:
-      case LoaderContextType.LEVEL:
+      case PlaylistContextType.MANIFEST:
+      case PlaylistContextType.LEVEL:
         if (levelIndex) {
           if (!levelOrTrack) {
             // fall-through to hls.levels[0]
@@ -810,11 +795,10 @@ class PlaylistLoader implements NetworkComponentAPI {
           stats,
           networkDetails,
           deliveryDirectives,
-          withoutMultiVariant: type === LoaderContextType.MANIFEST,
-          context,
+          withoutMultiVariant: type === PlaylistContextType.MANIFEST,
         });
         break;
-      case LoaderContextType.AUDIO_TRACK:
+      case PlaylistContextType.AUDIO_TRACK:
         hls.trigger(Events.AUDIO_TRACK_LOADED, {
           details: levelDetails,
           track: levelOrTrack as MediaPlaylist,
@@ -823,10 +807,9 @@ class PlaylistLoader implements NetworkComponentAPI {
           stats,
           networkDetails,
           deliveryDirectives,
-          context,
         });
         break;
-      case LoaderContextType.SUBTITLE_TRACK:
+      case PlaylistContextType.SUBTITLE_TRACK:
         hls.trigger(Events.SUBTITLE_TRACK_LOADED, {
           details: levelDetails,
           track: levelOrTrack as MediaPlaylist,
@@ -835,7 +818,6 @@ class PlaylistLoader implements NetworkComponentAPI {
           stats,
           networkDetails,
           deliveryDirectives,
-          context,
         });
         break;
     }

@@ -9,7 +9,7 @@ export interface FragmentEntity {
   appendedPTS: number | null;
   loaded: FragLoadedData | null;
   buffered: boolean;
-  range: { [key in SourceBufferName | 'subs']: FragmentBufferedRange };
+  range: { [key in SourceBufferName]: FragmentBufferedRange };
 }
 
 export interface FragmentTimeRange {
