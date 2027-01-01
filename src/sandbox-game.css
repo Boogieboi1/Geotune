@@ -580,7 +580,6 @@
   .sandbox-use-item { pointer-events: auto; }
 
   .sandbox-action-pad button { font-size: 9px; letter-spacing: .08em; }
-  .sandbox-action-pad button:last-child { border-color: rgba(255, 178, 126, .52); color: #ffcfaa; }
   .sandbox-use-item { right: 16px; bottom: 92px; }
   .sandbox-score { right: 18px; bottom: 146px; }
 }

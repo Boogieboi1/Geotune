@@ -3963,10 +3963,16 @@ function SandboxGame({ onExit, targetsRef, homepageRef, cameraXRef, sandboxWaveA
         return
       }
       if (game.weapon === 'bat') {
+        if (event.pointerType === 'touch') event.preventDefault()
         attackWithBat(game, setHud)
         return
       }
       if (game.weapon === 'none') return
+      if (event.pointerType === 'touch') {
+        event.preventDefault()
+        if (game.fireCooldown <= 0) fireBullet(game)
+        return
+      }
       game.pointerDown = true
       game.fireCooldown = 0
     }
@@ -4545,21 +4551,6 @@ function SandboxGame({ onExit, targetsRef, homepageRef, cameraXRef, sandboxWaveA
     setHudSnapshot(game, setHud)
     canvasRef.current?.focus()
   }
-  const attackWithTouch = () => {
-    const game = gameRef.current
-    if (!game) return
-    if (game.squashRoomOpen) {
-      if (game.squashBall) {
-        game.pointer.x = game.squashBall.x + (game.lastMoveDirection || 1) * 200
-        game.pointer.y = game.squashBall.y
-      }
-      swingSquashBall(game)
-    } else if (game.weapon === 'bat') attackWithBat(game, setHud)
-    else if (WEAPONS[game.weapon]?.mode === 'ranged') {
-      game.pointerDown = true
-      game.fireCooldown = 0
-    }
-  }
   const isEnding = ['ending-approach', 'ending-dialogue', 'ending-exit'].includes(hud.waveState)
 
   return (
@@ -4664,14 +4655,6 @@ function SandboxGame({ onExit, targetsRef, homepageRef, cameraXRef, sandboxWaveA
         </div>
         <div className="sandbox-action-pad">
           <button type="button" aria-label={hud.jetpackOwned ? 'Jump, double jump, or hold to use jetpack' : 'Jump or double jump'} onPointerDown={pressControl(' ')} onPointerUp={releaseControl(' ')} onPointerCancel={releaseControl(' ')} onPointerLeave={releaseControl(' ')}>{hud.jetpackOwned ? 'BOOST' : 'JUMP'}</button>
-          {!galleryOpen && <button
-            type="button"
-            disabled={hud.activeWeapon === 'none'}
-            aria-label={squashRoomOpen ? 'Hit the squash ball' : hud.activeWeapon === 'bat' ? 'Swing the bat' : hud.activeWeapon === 'none' ? 'No weapon equipped' : 'Fire'}
-            onPointerDown={attackWithTouch}
-            onPointerUp={() => { if (gameRef.current) gameRef.current.pointerDown = false }}
-            onPointerCancel={() => { if (gameRef.current) gameRef.current.pointerDown = false }}
-          >{squashRoomOpen ? 'HIT BALL' : hud.activeWeapon === 'bat' ? 'SWING' : hud.activeWeapon === 'none' ? 'NO WEAPON' : 'FIRE'}</button>}
         </div>
       </div>
 

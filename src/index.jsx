@@ -1766,12 +1766,6 @@ function App() {
           }}
         />
       )}
-      <button
-        type="button"
-        className="settings-gear"
-        onClick={() => setSettingsOpen((open) => !open)}
-        aria-label="Open website settings"
-      >⚙</button>
       {settingsOpen && (
         <SettingsPanel
           settings={settings}
