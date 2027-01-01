@@ -32,6 +32,94 @@ function drawCube(context, color, eyeColor, size = 1) {
   context.restore()
 }
 
+function drawCalibrationCube(context, color, stride, flying) {
+  const accent = '#6d3b75'
+  const accentDark = '#44214a'
+  const top = '#d9eff6'
+  const right = '#608ca4'
+  const topPolygon = [[0, -47], [-22, -35], [0, -23], [22, -35]]
+  const leftPolygon = [[-22, -35], [0, -23], [0, -3], [-22, -15]]
+  const rightPolygon = [[0, -23], [22, -35], [22, -15], [0, -3]]
+
+  context.save()
+  context.lineCap = 'round'
+  context.lineJoin = 'round'
+
+  context.strokeStyle = accent
+  context.lineWidth = 9
+  context.beginPath()
+  context.moveTo(-20, -25)
+  context.quadraticCurveTo(-34, -20, -45, -8)
+  context.stroke()
+  context.beginPath()
+  context.moveTo(20, -25)
+  context.quadraticCurveTo(34, -20, 45, -8)
+  context.stroke()
+  context.fillStyle = accent
+  context.beginPath()
+  context.arc(-20, -25, 5.5, 0, Math.PI * 2)
+  context.arc(20, -25, 5.5, 0, Math.PI * 2)
+  context.fill()
+
+  if (!flying) {
+    context.strokeStyle = accent
+    context.lineWidth = 10
+    context.beginPath()
+    context.moveTo(-9, -4)
+    context.quadraticCurveTo(-11, 9, -13 + stride * 0.35, 22)
+    context.stroke()
+    context.beginPath()
+    context.moveTo(9, -4)
+    context.quadraticCurveTo(11, 9, 13 - stride * 0.35, 22)
+    context.stroke()
+    context.fillStyle = accent
+    context.beginPath()
+    context.arc(-9, -4, 6, 0, Math.PI * 2)
+    context.arc(9, -4, 6, 0, Math.PI * 2)
+    context.fill()
+  }
+
+  polygon(context, topPolygon, top, '#40515a')
+  polygon(context, leftPolygon, color, '#40515a')
+  polygon(context, rightPolygon, right, '#40515a')
+
+  context.save()
+  context.beginPath()
+  context.moveTo(leftPolygon[0][0], leftPolygon[0][1])
+  for (const [x, y] of leftPolygon.slice(1)) context.lineTo(x, y)
+  context.closePath()
+  context.clip()
+  context.strokeStyle = 'rgba(68,33,74,.48)'
+  context.lineWidth = 1
+  for (let y = -31; y <= -7; y += 4) {
+    context.beginPath()
+    context.moveTo(-27, y)
+    context.lineTo(6, y)
+    context.stroke()
+  }
+  context.restore()
+
+  context.save()
+  context.beginPath()
+  context.moveTo(rightPolygon[0][0], rightPolygon[0][1])
+  for (const [x, y] of rightPolygon.slice(1)) context.lineTo(x, y)
+  context.closePath()
+  context.clip()
+  context.strokeStyle = 'rgba(109,59,117,.42)'
+  context.lineWidth = 1
+  for (let y = -31; y <= -7; y += 4) {
+    context.beginPath()
+    context.moveTo(-6, y)
+    context.lineTo(28, y)
+    context.stroke()
+  }
+  context.restore()
+
+  polygon(context, [[0, -39], [-12, -34], [0, -29], [12, -34]], accentDark, '#40515a')
+  polygon(context, [[0, -37], [-8, -34], [0, -31], [8, -34]], accent, '#40515a')
+  context.restore()
+}
+
 function drawBenchy(context, form, color, eyeColor, phase) {
   const boatScale = form === 'mini-benchy' ? 0.77 : 1
   context.save()
@@ -439,7 +527,7 @@ export function drawPrintedMonster(context, {
   context.translate(x, y)
   context.scale(scale, scale)
 
-  if (!flying && !['flexi-snake', 'flexi-animal', 'flexi-shark', 'axolotl'].includes(form)) {
+  if (!flying && !['calibration-cube', 'flexi-snake', 'flexi-animal', 'flexi-shark', 'axolotl'].includes(form)) {
     context.strokeStyle = color
     context.lineWidth = 4
     context.beginPath()
@@ -450,7 +538,7 @@ export function drawPrintedMonster(context, {
     context.stroke()
   }
 
-  if (form === 'calibration-cube') drawCube(context, color, eyeColor)
+  if (form === 'calibration-cube') drawCalibrationCube(context, color, stride, flying)
   else if (form === 'cube-20mm') drawCube(context, color, eyeColor, 0.76)
   else if (form === 'temperature-tower') {
     for (let layer = 0; layer < 5; layer += 1) {

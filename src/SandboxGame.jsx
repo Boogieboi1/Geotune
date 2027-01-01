@@ -43,12 +43,12 @@ const MODEL_TRIGGER_MIN = 5
 const MODEL_TRIGGER_MAX = 10
 const INVASION_DIALOGUE = [
   "Don't you like my creations?!",
-  'Well, well, well... I think I may know what you like then!',
+  'Well, well, well. I think I may know what you might like! HAHAHAHAHAAH!',
 ]
-const REBUILD_DIALOGUE = "Well, at least let's rebuild the website."
+const REBUILD_DIALOGUE = 'Oke lets fix this mess!'
 const BUILDER_SCOLD_DIALOGUE = "I'm trying to work here!!"
-const BUILDER_COMPLIMENT_DIALOGUE = 'You look amazing'
-const ENDING_DIALOGUE = 'well the game is over, but probably next time you will visit it will be different again! see you soon!'
+const BUILDER_COMPLIMENT_DIALOGUE = 'Looks like its always been like this.'
+const ENDING_DIALOGUE = 'The game is over, but never finished. Probably the next time when you visit it will be different! CHEERS!'
 const WAVE_REWARDS = [
   { id: 'repair', type: 'item', title: 'Repair kit', description: 'Restore one heart, or gain an energy cell at full health.' },
   { id: 'shield', type: 'item', title: 'Print-shield', description: 'Block the next hit from a slop monster.' },
@@ -4456,11 +4456,21 @@ function SandboxGame({ onExit, targetsRef, homepageRef, cameraXRef, sandboxWaveA
     event.preventDefault()
     gameRef.current?.keys.delete(key)
   }
-  const useEnergyCell = () => {
-    if (gameRef.current) {
-      useEnergy(gameRef.current)
-      setHudSnapshot(gameRef.current, setHud)
+  const interactWithTouch = () => {
+    const game = gameRef.current
+    if (!game) return
+    if (!enterGalleryRoom(
+      game,
+      setGalleryOpen,
+      setNearGalleryPortal,
+    ) && !enterSquashRoom(
+      game,
+      setSquashRoomOpen,
+      setNearSquashPortal,
+    )) {
+      interactWithComputer(game)
     }
+    setHudSnapshot(game, setHud)
   }
   const closeHousePanel = () => {
     housePanelRef.current = null
@@ -4668,11 +4678,10 @@ function SandboxGame({ onExit, targetsRef, homepageRef, cameraXRef, sandboxWaveA
       <button
         className="sandbox-use-item"
         type="button"
-        onClick={useEnergyCell}
-        disabled={hud.energy === 0 || hud.lives === MAX_LIVES}
-        aria-label={`Use an energy cell. ${hud.energy} available.`}
+        onClick={interactWithTouch}
+        aria-label="Interact"
       >
-        USE CELL <kbd>E</kbd>
+        INTERACT <kbd>E</kbd>
       </button>
       <div className="sandbox-score" aria-live="off">
         <span className="sandbox-wave-status">
